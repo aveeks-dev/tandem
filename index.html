@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tandem — break the network, watch it heal</title>
+    <meta name="description" content="A collaborative-text CRDT built from scratch, with a live network simulator: cut links, drop packets, and watch three replicas converge." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='9' cy='16' r='6' fill='%23ff6b5b'/><circle cx='23' cy='16' r='6' fill='%233dd6c6'/></svg>" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <h1><span class="mark"><i></i><i></i></span>Tandem</h1>
+        <p class="tagline">A collaborative-text CRDT built from scratch. <em>Break the network. Watch it heal.</em></p>
+      </div>
+      <div id="status" class="status" role="status" aria-live="polite"></div>
+    </header>
+
+    <main>
+      <section class="controls" aria-label="Simulation controls">
+        <div class="group">
+          <span class="label">Algorithm</span>
+          <div class="seg" id="algo">
+            <button data-algo="tandem" class="on">Tandem CRDT</button>
+            <button data-algo="naive">Naive indices</button>
+          </div>
+        </div>
+        <div class="group">
+          <span class="label">Scenarios</span>
+          <div class="chips" id="scenarios">
+            <button data-scenario="sameSpot">Same spot, same time</button>
+            <button data-scenario="splitBrain">Split brain</button>
+            <button data-scenario="storm">Packet storm</button>
+            <button data-scenario="naive">Why indices fail</button>
+          </div>
+        </div>
+        <div class="group sliders">
+          <label>Latency <output id="latencyOut"></output><input id="latency" type="range" min="40" max="3000" step="10" value="700" /></label>
+          <label>Packet loss <output id="lossOut"></output><input id="loss" type="range" min="0" max="0.6" step="0.01" value="0.05" /></label>
+          <label>Duplicates <output id="dupOut"></output><input id="dup" type="range" min="0" max="0.5" step="0.01" value="0.05" /></label>
+          <label>Speed <output id="speedOut"></output><input id="speed" type="range" min="0.1" max="2" step="0.05" value="1" /></label>
+        </div>
+        <div class="group toggles">
+          <label class="switch"><input type="checkbox" id="chaos" checked /><span></span>Robot typists</label>
+          <label class="switch"><input type="checkbox" id="gossip" checked /><span></span>Gossip repair</label>
+          <button id="pause" class="ghost">Pause</button>
+          <button id="heal" class="ghost">Heal links</button>
+          <button id="reset" class="ghost">Reset</button>
+        </div>
+      </section>
+
+      <p id="caption" class="caption">Three replicas are editing one document over a simulated network. Type in any box, or <strong>click a link</strong> on the map to cut it.</p>
+
+      <section class="stage">
+        <canvas id="net" aria-label="Network map: replicas and packets in flight"></canvas>
+        <div class="replicas" id="replicas"></div>
+      </section>
+
+      <section class="lower">
+        <div class="panel tree-panel">
+          <div class="panel-head">
+            <h2>Inside the CRDT</h2>
+            <div class="seg small" id="treeWho"></div>
+          </div>
+          <p class="hint">Every character is a node. Typing forward grows a row; a step down is a branch, where text was inserted before something or two people wrote at once. Hollow nodes are deleted characters kept as tombstones.</p>
+          <div class="tree-scroll"><svg id="tree"></svg></div>
+        </div>
+        <div class="panel stats-panel">
+          <h2>Wire &amp; replicas</h2>
+          <dl id="netStats" class="kv"></dl>
+          <table id="replicaStats" class="tbl"></table>
+        </div>
+      </section>
+
+      <section class="explain">
+        <article>
+          <h3><span>01</span>A tree, not indices</h3>
+          <p>“Insert at 5” means different things on replicas that have seen different edits. Tandem names every character with a unique id and hangs it off its neighbour in a tree (the Fugue construction). The document is an in-order walk of that tree, and sibling order is fixed by id, so replicas that hold the same nodes always read the same text.</p>
+        </article>
+        <article>
+          <h3><span>02</span>No interleaving</h3>
+          <p>When two people type at the same spot at once, each person's run of text becomes its own chain in the tree, so “apple” and “BANANA” merge as <code>appleBANANA</code>, never <code>aBpApNlAe…</code>. Property tests check this across thousands of random collisions.</p>
+        </article>
+        <article>
+          <h3><span>03</span>Lossy networks heal</h3>
+          <p>Ops wait in a buffer until their dependencies arrive, so delivery order doesn't matter, and duplicates are ignored. Lost packets are repaired by gossip: replicas swap version vectors and resend the gap. A 2,000-seed fuzz test with up to 40% loss, duplication and partitions converges every time.</p>
+        </article>
+        <article>
+          <h3><span>04</span>Fast at a million edits</h3>
+          <p>The walk order lives in a chunked list with a Fenwick tree over chunk sizes, so finding the n-th character or a node's position is O(log n). One million edits replay in about 1.3 s in Node, about 800k ops/s, 3.9× faster than the linear-scan version.</p>
+        </article>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span>Tandem · TypeScript, zero runtime dependencies · <a href="https://github.com/aveeks-dev/tandem">source</a></span>
+      <span>Built by Aveek Sarkar</span>
+    </footer>
+
+    <script type="module" src="/src/ui/main.ts"></script>
+  </body>
+</html>
