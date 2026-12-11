@@ -1,78 +1,54 @@
 # Tandem
 
-**A collaborative-text CRDT built from scratch, plus a live simulator for breaking the network and watching it heal.**
+A CRDT for collaborative text editing that I wrote from scratch in TypeScript, plus a browser demo where three copies of a document sync over a fake network that you can break.
 
-Three replicas edit one document over a simulated network. Robot typists keep them busy while you cut links, drop 40% of packets, duplicate them, and reorder them. Then watch every replica settle on the same text. Flip to the "naive indices" protocol to see what goes wrong without a CRDT.
+Demo: https://tandem-seven-gilt.vercel.app
 
-```
-npm install
-npm run dev      # the visualizer, http://localhost:5173
-npm test         # property and fuzz tests
-npm run bench    # 260k-edit benchmark (pass a size: npm run bench -- 1000000)
-```
-
-## What it does
-
-- **Converges, always.** Replicas apply operations in any order, with duplicates, and arrive at identical text. A fuzz test runs 2,000 random seeds of 2–5 replicas on networks with up to 40% loss, 30% duplication, random latency and partitions, and checks convergence plus the internal invariants after every run.
-- **Doesn't interleave.** When two people type at the same spot at once, each person's run stays whole: `apple` + `BANANA` merges as `appleBANANA` or `BANANAapple`, never `aBpApNl…`. Many simple CRDTs (RGA, Logoot) can interleave. Tandem avoids it by construction, and a test checks it across hundreds of random collisions.
-- **Heals lost messages.** Operations that arrive before their dependencies wait in a buffer. Lost packets are repaired by gossip: each replica sends its version vector, and peers resend whatever is missing.
-- **Fast.** About 1M local edits/s on a 260k-edit trace, and about 800k/s at 1M edits, with lookups in O(log n).
-- **Small.** Zero runtime dependencies; the whole visualizer ships as 12 KB of gzipped JS.
+In the demo you can cut links between replicas, drop or duplicate packets, and add latency, then watch all three copies end up with the same text. There's also a "naive indices" mode that syncs edits as "insert at position i", to show why that doesn't work.
 
 ## How it works
 
-### The document is a tree
+Each character gets a unique id and is stored in a tree, based on the Fugue algorithm (Weidner and Kleppmann, 2023). The document is an in-order walk of the tree, and siblings are sorted by id, so any two replicas with the same set of characters show the same text no matter what order the edits arrived in. When two people type at the same spot at the same time, their words don't get mixed together letter by letter.
 
-"Insert at index 5" means different things on replicas that have seen different edits, so indices can't be the source of truth (the demo's *Why indices fail* scenario shows this). Instead, every character gets a globally unique id (`counter@replica`) and a place in a tree, following the Fugue construction ([Weidner & Kleppmann, 2023](https://arxiv.org/abs/2305.00583)):
+Some other details:
 
-- Each node is a **left** or **right** child of another node.
-- The text is an **in-order walk**: left children, the node, right children.
-- Siblings on the same side are sorted by id.
+- Edits that arrive before the edit they depend on wait in a buffer until it shows up.
+- Lost messages get fixed by gossip. Replicas swap version vectors and resend whatever the other one is missing.
+- The order of characters is kept in a chunked list with a Fenwick tree on top, so finding a position takes O(log n) instead of walking the whole tree.
+- Edit history is saved in a small binary format that packs runs of typing together. It's about 1.5 bytes per edit, versus 86 as JSON.
 
-To insert between neighbours `a` and `b`: if `a` has right children, `b` must be the first node of that subtree, so the new node becomes `b`'s **left** child; otherwise it becomes `a`'s **right** child. Either way it lands exactly between them. Any replica holding the same set of nodes walks the same tree, so convergence follows directly from the data structure, with no conflict-resolution step.
+## Results
 
-Typing forward makes each new character the right child of the previous one, so a run becomes a chain. Two people typing concurrently at one spot produce two sibling chains, and the walk visits one whole chain and then the other. That is why runs never interleave.
+On a 1,000,000-edit test trace (Node 24):
 
-Deleted characters stay as tombstones so later operations can still find their parents.
+- about 670k-800k edits per second, local or remote
+- the Fenwick tree made it 3.9x faster than my first version, which scanned every chunk
+- history is 58x smaller with the binary format than as JSON
 
-### Keeping the walk fast
+The tests include a fuzz test that runs 2,000 random networks with up to 40% packet loss, duplicate packets, reordering and partitions, and checks that every replica ends up identical.
 
-Walking the tree on every keystroke is O(n). Instead, `src/core/order.ts` keeps the walk order in a **chunked list** (chunks of ≤256 nodes). Each node points at its chunk, and each chunk knows its position. A **Fenwick tree** over the chunks' visible counts answers "which node is the i-th visible character" and "how many visible characters precede this node" in O(log chunks).
-
-A new node is spliced in relative to its tree neighbour (before the leftmost node of its next sibling's subtree, or after its parent's rightmost descendant), so local edits and remote merges share one code path and never walk the whole tree.
-
-### Delivery
-
-`src/core/net.ts` is a deterministic, seeded network: per-packet random latency (so reordering is the norm), loss, duplication, and per-link partitions. The same simulator drives the tests and the browser demo, so the demo shows exactly what the tests check.
-
-Each replica applies an op only when its causal dependencies are present (the previous op from the same replica, plus the parent or target node); anything else waits in a pending buffer. Duplicates are recognised by the version vector and skipped.
-
-## Numbers
-
-`npm run bench` on Node 24, synthetic trace (forward typing with jumps and backspace bursts):
-
-| edits | local edits | remote replay | 2-way concurrent merge |
-|---|---|---|---|
-| 260,000 | 261 ms (~1.0M/s) | 259 ms | 242 ms |
-| 1,000,000 | 1.25 s (~800k/s) | 1.30 s | 1.34 s |
-
-Adding the Fenwick tree took the 1M-edit run from 4.83 s to 1.25 s (3.9×); before it, each lookup scanned every chunk.
-
-## Layout
+## Running it
 
 ```
-src/core/doc.ts    the CRDT: tree, integration, causal buffer, invariants
-src/core/order.ts  chunked order list + Fenwick tree
-src/core/net.ts    seeded network simulator with loss, dupes, partitions, gossip
-src/core/naive.ts  the broken index-based protocol, for comparison
-src/ui/            the visualizer (vanilla TypeScript + canvas, no framework)
-test/              property, permutation and fuzz tests
-bench/             editing-trace benchmark
+npm install
+npm run dev     # demo at localhost:5173
+npm test
+npm run bench
 ```
 
-## Limits and next steps
+## Files
 
-- History grows with every keystroke (about 86 bytes per op as JSON). Run-length encoding of typed runs, as Yjs and Diamond Types do, would cut both memory and wire size by an order of magnitude.
-- Tombstones are never garbage-collected.
-- Fugue's full "maximal non-interleaving" also covers text typed *backwards*. Tandem handles forward typing, the common case, and tests it.
-- The network is simulated; a WebSocket relay for real multi-device editing is the obvious next step.
+- `src/core/doc.ts` - the CRDT
+- `src/core/order.ts` - chunked list and Fenwick tree
+- `src/core/codec.ts` - binary history format
+- `src/core/net.ts` - network simulator used by the tests and the demo
+- `src/core/naive.ts` - the index-based version that breaks
+- `src/ui/` - the demo page
+- `test/`, `bench/`
+
+## Limitations
+
+- Deleted characters are kept forever (no garbage collection).
+- Replica ids have to be unique. If two copies use the same id it throws an error, so a new session should use `newReplicaId()`.
+- In a few edge cases a remote insert walks a long chain of characters, so that step isn't O(log n).
+- The network is simulated. A real WebSocket server is the next thing I want to add.

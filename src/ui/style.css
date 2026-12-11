@@ -6,7 +6,7 @@
   --line-2: #323a46;
   --fg: #e8e6e1;
   --muted: #8b929c;
-  --faint: #5a616b;
+  --faint: #7d848e;
   --alice: #ff6b5b;
   --bob: #3dd6c6;
   --carol: #ffc145;
@@ -126,6 +126,8 @@ h1 {
   background: var(--panel);
   font-size: 13px;
   white-space: nowrap;
+  min-width: 36ch;
+  font-variant-numeric: tabular-nums;
   transition: border-color 0.3s, box-shadow 0.3s;
 }
 
@@ -438,6 +440,8 @@ button.ghost:hover {
   padding: 12px;
   font: 13px/1.6 var(--mono);
   white-space: pre-wrap;
+  /* Same gutter on both layers so lines wrap identically with a scrollbar. */
+  scrollbar-gutter: stable;
   overflow-wrap: anywhere;
   word-break: break-word;
   overflow: auto;
@@ -447,7 +451,8 @@ button.ghost:hover {
 .editor .backdrop {
   color: var(--fg);
   pointer-events: none;
-  overflow: hidden;
+  overflow-y: scroll;
+  scrollbar-color: transparent transparent;
 }
 
 .editor textarea {
@@ -463,9 +468,55 @@ button.ghost:hover {
   color: transparent;
 }
 
-.editor textarea:focus {
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  border-radius: 0 0 0 0;
+.editor textarea:focus-visible {
+  outline: 2px solid var(--c);
+  outline-offset: -2px;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: -3px;
+}
+
+.link-btn {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: var(--panel);
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  font-size: 11px;
+  padding: 1px 8px;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.link-btn:hover {
+  border-color: var(--fg);
+  color: var(--fg);
+}
+
+.link-btn[aria-pressed='true'] {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+
+.caption button {
+  background: var(--fg);
+  color: var(--bg);
+  border: 0;
+  border-radius: 999px;
+  padding: 3px 12px;
+  margin: 4px 6px 0 0;
+  cursor: pointer;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .replica footer {
@@ -658,5 +709,11 @@ h2 {
 @media (prefers-reduced-motion: reduce) {
   .status.sync .pip {
     animation: none;
+  }
+
+  .replica,
+  .switch span,
+  .switch span::after {
+    transition: none;
   }
 }

@@ -8,7 +8,6 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "node --test \"test/**/*.test.ts\"",
-    "fuzz": "node --test \"test/**/*.test.ts\"",
     "bench": "node bench/bench.ts"
   },
   "devDependencies": {

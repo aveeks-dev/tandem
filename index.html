@@ -16,7 +16,8 @@
         <h1><span class="mark"><i></i><i></i></span>Tandem</h1>
         <p class="tagline">A collaborative-text CRDT built from scratch. <em>Break the network. Watch it heal.</em></p>
       </div>
-      <div id="status" class="status" role="status" aria-live="polite"></div>
+      <div id="status" class="status" aria-hidden="true"></div>
+      <div id="statusSr" class="sr-only" role="status" aria-live="polite"></div>
     </header>
 
     <main>
@@ -52,10 +53,11 @@
         </div>
       </section>
 
-      <p id="caption" class="caption">Three replicas are editing one document over a simulated network. Type in any box, or <strong>click a link</strong> on the map to cut it.</p>
+      <p id="caption" class="caption" aria-live="polite">Three replicas are editing one document over a simulated network. Type in any box, or <strong>click a link</strong> on the map to cut it.</p>
 
       <section class="stage">
-        <canvas id="net" aria-label="Network map: replicas and packets in flight"></canvas>
+        <canvas id="net" role="img" aria-label="Network map: three replicas connected by links, with packets in flight"></canvas>
+        <div id="linkBtns"></div>
         <div class="replicas" id="replicas"></div>
       </section>
 
@@ -66,7 +68,7 @@
             <div class="seg small" id="treeWho"></div>
           </div>
           <p class="hint">Every character is a node. Typing forward grows a row; a step down is a branch, where text was inserted before something or two people wrote at once. Hollow nodes are deleted characters kept as tombstones.</p>
-          <div class="tree-scroll"><svg id="tree"></svg></div>
+          <div class="tree-scroll"><svg id="tree" role="img" aria-label="Tree of characters in the selected replica"></svg></div>
         </div>
         <div class="panel stats-panel">
           <h2>Wire &amp; replicas</h2>

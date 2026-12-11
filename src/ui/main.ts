@@ -34,6 +34,8 @@ const MAX_DOC = 420;
 const GOSSIP_EVERY = 1500;
 const rng = new Rng((Date.now() ^ 0x5bd1e995) >>> 0);
 
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
 const state = {
@@ -124,6 +126,7 @@ $('#heal').addEventListener('click', () => {
 });
 $('#reset').addEventListener('click', () => {
   cancelScenario();
+  lastScenario = null;
   reset(state.algo);
   caption('Fresh start. Type in any box, or <strong>click a link</strong> on the map to cut it.');
 });
@@ -132,6 +135,10 @@ const algoSeg = $('#algo');
 algoSeg.addEventListener('click', (e) => {
   const algo = (e.target as HTMLElement).closest('button')?.dataset.algo as Algo | undefined;
   if (!algo || algo === state.algo) return;
+  if (lastScenario) {
+    runScenario(lastScenario, algo);
+    return;
+  }
   cancelScenario();
   reset(algo);
   caption(
@@ -142,7 +149,10 @@ algoSeg.addEventListener('click', (e) => {
 });
 
 function setAlgoButtons() {
-  algoSeg.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.algo === state.algo));
+  algoSeg.querySelectorAll('button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.algo === state.algo);
+    b.setAttribute('aria-pressed', String(b.dataset.algo === state.algo));
+  });
 }
 
 function caption(html: string) {
@@ -353,6 +363,32 @@ function resizeCanvas() {
   stacked = W < 720;
 }
 
+const linkBtns = LINKS.map(([a, b]) => {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'link-btn';
+  btn.addEventListener('click', () => {
+    state.net.setCut(IDS[a], IDS[b], !state.net.isCut(IDS[a], IDS[b]));
+    refreshIsolation();
+  });
+  $('#linkBtns').appendChild(btn);
+  return btn;
+});
+
+/** Keep the HTML cut/reconnect buttons on each link's midpoint. */
+function placeLinkButtons() {
+  LINKS.forEach(([a, b], i) => {
+    const m = linkPoint(a, b, 0.5);
+    const cut = state.net.isCut(IDS[a], IDS[b]);
+    const btn = linkBtns[i];
+    btn.style.left = `${m.x}px`;
+    btn.style.top = `${m.y}px`;
+    btn.textContent = cut ? 'reconnect' : '✂ cut';
+    btn.setAttribute('aria-pressed', String(cut));
+    btn.setAttribute('aria-label', `${PEOPLE[a].name}–${PEOPLE[b].name} link: ${cut ? 'cut, press to reconnect' : 'connected, press to cut'}`);
+  });
+}
+
 function nodePos(i: number): { x: number; y: number } {
   if (stacked) {
     const pts = [
@@ -394,10 +430,11 @@ function linkPoint(a: number, b: number, t: number, lane = 0) {
 
 function hitLink(x: number, y: number): number {
   let best = -1;
-  let bestD = 14;
+  let bestD = 12;
   LINKS.forEach(([a, b], i) => {
-    for (let k = 0; k <= 40; k++) {
-      const pt = linkPoint(a, b, k / 40);
+    // Skip the ends, which sit inside the node circles where links overlap.
+    for (let k = 8; k <= 92; k++) {
+      const pt = linkPoint(a, b, k / 100);
       const d = Math.hypot(pt.x - x, pt.y - y);
       if (d < bestD) {
         bestD = d;
@@ -444,16 +481,9 @@ function draw(now: number) {
     ctx.quadraticCurveTo(c.x, c.y, q.x, q.y);
     ctx.setLineDash(cut ? [5, 6] : []);
     ctx.lineWidth = state.hoverLink === i ? 3 : 1.5;
-    ctx.strokeStyle = cut ? 'rgba(255,77,109,0.7)' : state.hoverLink === i ? '#e8e6e1' : '#323a46';
+    ctx.strokeStyle = cut ? 'rgba(255,77,109,0.7)' : state.hoverLink === i ? '#e8e6e1' : '#6b7380';
     ctx.stroke();
     ctx.setLineDash([]);
-    if (cut) {
-      const m = linkPoint(a, b, 0.5);
-      ctx.fillStyle = '#ff4d6d';
-      ctx.font = '600 11px JetBrains Mono, monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('✕ cut', m.x, m.y - 8);
-    }
   });
 
   // Packets.
@@ -472,7 +502,7 @@ function draw(now: number) {
       const r = 3 + Math.min(4, Math.log2(p.msg.ops.length + 1));
       ctx.fillStyle = COLOR[p.from];
       ctx.shadowColor = COLOR[p.from];
-      ctx.shadowBlur = 10;
+      ctx.shadowBlur = reducedMotion ? 0 : 10;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
       ctx.fill();
@@ -498,7 +528,7 @@ function draw(now: number) {
   }
 
   // Delivery ripples.
-  state.effects = state.effects.filter((e) => now - e.born < 600);
+  state.effects = reducedMotion ? [] : state.effects.filter((e) => now - e.born < 600);
   for (const e of state.effects) {
     const k = (now - e.born) / 600;
     ctx.globalAlpha = 1 - k;
@@ -530,19 +560,18 @@ function draw(now: number) {
     ctx.fillText(PEOPLE[i].name[0], x, y + 1);
     ctx.textBaseline = 'alphabetic';
     const held = net.doc(id).pendingCount;
-    if (held > 0) {
-      ctx.font = '11px JetBrains Mono, monospace';
-      ctx.fillStyle = '#ffb347';
-      ctx.fillText(`${held} held`, x, y + 36);
-    }
+    ctx.font = '11px JetBrains Mono, monospace';
+    ctx.fillStyle = held > 0 ? '#ffb347' : '#8b929c';
+    ctx.fillText(held > 0 ? `${PEOPLE[i].name} · ${held} held` : PEOPLE[i].name, x, y + 34);
   });
 
   if (state.hoverLink >= 0) {
     const [a, b] = LINKS[state.hoverLink];
     ctx.font = '11px JetBrains Mono, monospace';
     ctx.fillStyle = '#e8e6e1';
-    ctx.textAlign = 'left';
-    ctx.fillText(net.isCut(IDS[a], IDS[b]) ? 'click to reconnect' : 'click to cut this link', state.mouse.x + 12, state.mouse.y - 10);
+    const flip = state.mouse.x > W - 180;
+    ctx.textAlign = flip ? 'right' : 'left';
+    ctx.fillText(net.isCut(IDS[a], IDS[b]) ? 'click to reconnect' : 'click to cut this link', state.mouse.x + (flip ? -12 : 12), state.mouse.y - 10);
   }
 }
 
@@ -570,7 +599,7 @@ function renderTree() {
       <text x="16" y="62" fill="#8b929c">That missing structure is why it can't agree.</text>`;
     return;
   }
-  const root = doc.snapshot();
+  const root = doc.snapshot(TREE_LIMIT);
   const pos = new Map<TreeSnapshot, { x: number; row: number }>();
   const edges: [TreeSnapshot, TreeSnapshot][] = [];
   let x = 0;
@@ -615,12 +644,13 @@ function renderTree() {
     }
     const col = COLOR[n.by] ?? '#e8e6e1';
     const ch = n.ch === ' ' ? '·' : n.ch === '\n' ? '↵' : escapeHtml(n.ch);
+    out += `<g><title>${escapeHtml(n.key)}${n.deleted ? ' (deleted)' : ''}</title>`;
     out += n.deleted
-      ? `<circle cx="${cx}" cy="${cy}" r="6.5" fill="none" stroke="${col}" stroke-opacity=".45"/>`
+      ? `<circle cx="${cx}" cy="${cy}" r="6.5" fill="none" stroke="${col}" stroke-opacity=".55"/>`
       : `<circle cx="${cx}" cy="${cy}" r="6.5" fill="${col}"/>`;
-    out += `<text x="${cx}" y="${cy + 18}" text-anchor="middle" fill="${n.deleted ? '#5a616b' : '#e8e6e1'}">${ch}</text><title>${escapeHtml(n.key)}${n.deleted ? ' (deleted)' : ''}</title>`;
+    out += `<text x="${cx}" y="${cy + 18}" text-anchor="middle" fill="${n.deleted ? '#7d848e' : '#e8e6e1'}">${ch}</text></g>`;
   }
-  if (x > TREE_LIMIT) out += `<text x="${width - 200}" y="14" fill="#8b929c">first ${TREE_LIMIT} nodes shown</text>`;
+  if (doc.nodeCount > TREE_LIMIT) out += `<text x="${width - 200}" y="14" fill="#8b929c">first ${TREE_LIMIT} nodes shown</text>`;
   treeSvg.innerHTML = out;
 }
 
@@ -663,6 +693,9 @@ function renderStatus() {
   } else {
     html = `Syncing · ${inFlight} edit packet${inFlight === 1 ? '' : 's'} in flight${cuts ? ` · ${cuts} link${cuts === 1 ? '' : 's'} cut` : ''}${held ? ` · ${held} held` : ''}`;
   }
+  if (!el.classList.contains(cls)) {
+    $('#statusSr').textContent = cls === 'good' ? 'All three replicas agree.' : cls === 'bad' ? 'Replicas have diverged.' : 'Replicas are syncing.';
+  }
   el.className = `status ${cls}`;
   el.innerHTML = `<span class="pip"></span><span>${html}</span>`;
 
@@ -673,11 +706,12 @@ function renderStatus() {
     const doc = net.doc(id);
     const agree = (counts.get(hashes[i]) ?? 0) === IDS.length;
     views[id].meta.textContent = `${doc.length} chars`;
-    views[id].foot.innerHTML = `<span>hash <span class="h" style="color:${agree ? 'var(--good)' : 'var(--warn)'}">#${hashes[i]}</span></span><span>${
+    views[id].foot.innerHTML = `<span>hash <span class="h" style="color:${agree ? 'var(--good)' : 'var(--warn)'}">#${hashes[i]} ${agree ? '✓' : '≠'}</span></span><span>${
       doc instanceof Doc ? `${doc.stats.tombstones} tombstones · ${doc.pendingCount} held` : 'plain string'
     }</span>`;
     views[id].root.classList.toggle('pulse', performance.now() < views[id].pulseUntil);
   });
+  placeLinkButtons();
 
   const c = net.counters;
   $('#netStats').innerHTML = [
@@ -738,19 +772,53 @@ function reset(algo: Algo, opts: { chaos?: boolean; seedText?: string | null } =
 
 // Scenario scripts wait in simulated time, so the speed slider applies.
 let scenarioToken = 0;
-let waiters: { at: number; resolve: () => void; token: number }[] = [];
+let lastScenario: string | null = null;
+let waiters: { at: number; resolve: () => void; reject: (e: Error) => void }[] = [];
 
 function wait(ms: number, token: number): Promise<void> {
+  if (token !== scenarioToken) return Promise.reject(new Error('cancelled'));
   return new Promise((resolve, reject) => {
-    waiters.push({ at: state.net.now + ms, resolve: () => (token === scenarioToken ? resolve() : reject(new Error('cancelled'))), token });
+    waiters.push({ at: state.net.now + ms, resolve, reject });
   });
 }
 
 function cancelScenario() {
   scenarioToken++;
+  const dropped = waiters;
   waiters = [];
-  document.querySelectorAll('#scenarios button').forEach((b) => b.classList.remove('on'));
+  dropped.forEach((w) => w.reject(new Error('cancelled')));
+  document.querySelectorAll<HTMLButtonElement>('#scenarios button').forEach((b) => {
+    b.classList.remove('on');
+    b.setAttribute('aria-pressed', 'false');
+  });
 }
+
+const DEFAULTS = { latency: 700, loss: 0.05, dup: 0.05 };
+
+/** Leave the live demo running again after a scenario. */
+function resumeLive() {
+  cancelScenario();
+  lastScenario = null;
+  setSliders(DEFAULTS);
+  reset('tandem', { chaos: true });
+  caption('Live again: three replicas, robot typists, a slightly lossy network. Type in any box, or <strong>cut a link</strong> on the map.');
+}
+
+/** Final caption of a scenario, with one-click follow-ups. */
+function finish(html: string, name: string, algo: Algo) {
+  const other: Algo = algo === 'tandem' ? 'naive' : 'tandem';
+  const label = other === 'tandem' ? 'Tandem CRDT' : 'Naive indices';
+  caption(
+    `${html} <br><button type="button" data-replay="${name}" data-algo="${other}">Replay with ${label}</button><button type="button" data-resume>Resume live demo</button>`,
+  );
+}
+
+$('#caption').addEventListener('click', (e) => {
+  const btn = (e.target as HTMLElement).closest('button');
+  if (!btn) return;
+  if (btn.dataset.resume !== undefined) resumeLive();
+  else if (btn.dataset.replay) runScenario(btn.dataset.replay, btn.dataset.algo as Algo);
+});
 
 async function typeConcurrently(jobs: { id: string; text: string }[], every: number, token: number) {
   const longest = Math.max(...jobs.map((j) => j.text.length));
@@ -760,80 +828,117 @@ async function typeConcurrently(jobs: { id: string; text: string }[], every: num
   }
 }
 
-const scenarios: Record<string, (token: number) => Promise<void>> = {
-  async sameSpot(token) {
-    setSliders({ latency: 2200, loss: 0, dup: 0 });
-    reset('tandem', { chaos: false, seedText: 'Lunch: meet at the cafe at noon.' });
-    state.treeWho = 'alice';
-    caption('Alice and Bob put their cursors after <strong>“cafe”</strong> and type at the same moment, each unaware of the other for about two seconds.');
-    await wait(1200, token);
-    const at = state.net.doc('alice').text().indexOf(' at noon');
-    bots.alice.cursor = at;
-    bots.bob.cursor = at;
-    await typeConcurrently(
-      [
-        { id: 'alice', text: ' or the park' },
-        { id: 'bob', text: ' OR THE LIBRARY' },
-      ],
-      140,
-      token,
-    );
-    caption('Their edits cross on the wire. Watch the boxes as the packets land…');
-    await wait(3500, token);
-    caption('Both phrases arrive <strong>whole</strong>, in the same order on every replica, with no letter-by-letter interleaving. In the tree below, each phrase is its own row. Try <strong>Naive indices</strong> and run this again.');
+type Scenario = { algo: Algo | null; run: (token: number, algo: Algo) => Promise<void> };
+
+const scenarios: Record<string, Scenario> = {
+  sameSpot: {
+    algo: null,
+    async run(token, algo) {
+      setSliders({ latency: 2200, loss: 0, dup: 0 });
+      reset(algo, { chaos: false, seedText: 'Lunch: meet at the cafe at noon.' });
+      state.treeWho = 'alice';
+      caption('Alice and Bob put their cursors after <strong>“cafe”</strong> and type at the same moment, each unaware of the other for about two seconds.');
+      await wait(1200, token);
+      const at = state.net.doc('alice').text().indexOf(' at noon');
+      bots.alice.cursor = at;
+      bots.bob.cursor = at;
+      await typeConcurrently(
+        [
+          { id: 'alice', text: ' or the park' },
+          { id: 'bob', text: ' OR THE LIBRARY' },
+        ],
+        140,
+        token,
+      );
+      caption('Their edits cross on the wire. Watch the boxes as the packets land…');
+      await wait(3500, token);
+      finish(
+        algo === 'tandem'
+          ? 'Both phrases arrive <strong>whole</strong>, in the same order on every replica. In the tree below, each phrase is its own row.'
+          : 'With indices, each replica splices the other\'s letters in at stale positions: compare the boxes and the hashes.',
+        'sameSpot',
+        algo,
+      );
+    },
   },
-  async splitBrain(token) {
-    setSliders({ latency: 600, loss: 0.02, dup: 0.02 });
-    reset('tandem', { chaos: true });
-    caption('Everyone is online and typing.');
-    await wait(2500, token);
-    state.net.isolate('carol', true);
-    refreshIsolation();
-    caption('<strong>Carol drops off the network</strong> but keeps writing. Alice and Bob keep going too. The two sides drift apart.');
-    await wait(7000, token);
-    state.net.healAll();
-    refreshIsolation();
-    setChaos(false);
-    caption('Carol reconnects. Her edits made in isolation, and everything she missed, flow through, and gossip fills any gaps…');
-    await wait(4500, token);
-    caption('…and all three replicas converge, with nobody\'s work lost.');
+  splitBrain: {
+    algo: 'tandem',
+    async run(token, algo) {
+      setSliders({ latency: 600, loss: 0.02, dup: 0.02 });
+      reset(algo, { chaos: true });
+      caption('Everyone is online and typing.');
+      await wait(2500, token);
+      state.net.isolate('carol', true);
+      refreshIsolation();
+      caption('<strong>Carol drops off the network</strong> but keeps writing. Alice and Bob keep going too. The two sides drift apart.');
+      await wait(7000, token);
+      state.net.healAll();
+      refreshIsolation();
+      setChaos(false);
+      caption('Carol reconnects. Her offline edits and everything she missed flow through, and gossip fills any gaps…');
+      await wait(4500, token);
+      finish(algo === 'tandem' ? '…and all three replicas converge, with nobody\'s work lost.' : '…but with indices, the replicas end up with different documents.', 'splitBrain', algo);
+    },
   },
-  async storm(token) {
-    setSliders({ latency: 1800, loss: 0.4, dup: 0.3 });
-    reset('tandem', { chaos: true });
-    caption('<strong>40% of packets are lost and 30% arrive twice</strong>, with up to 1.8 s of latency, out of order. Ops that arrive before what they depend on are <strong>held</strong> (look under each node).');
-    await wait(9000, token);
-    setChaos(false);
-    caption('The typists stop. Gossip keeps swapping version vectors and resending what was lost…');
-    await wait(9000, token);
-    setSliders({ loss: 0.05, dup: 0.05, latency: 700 });
-    caption('Converged. Loss and duplication only slow Tandem down; they never corrupt the document.');
+  storm: {
+    algo: 'tandem',
+    async run(token, algo) {
+      setSliders({ latency: 1800, loss: 0.4, dup: 0.3 });
+      reset(algo, { chaos: true });
+      caption('<strong>40% of packets are lost and 30% arrive twice</strong>, with up to 1.8 s of latency, out of order. Ops that arrive before what they depend on are <strong>held</strong> (see the labels under each replica).');
+      await wait(9000, token);
+      setChaos(false);
+      caption('The typists stop. Gossip keeps swapping version vectors and resending what was lost…');
+      await wait(9000, token);
+      finish(algo === 'tandem' ? 'Converged. Loss and duplication only slow Tandem down; they never corrupt the document.' : 'Indices plus a lossy network: the replicas never agree.', 'storm', algo);
+    },
   },
-  async naive(token) {
-    setSliders({ latency: 900, loss: 0, dup: 0 });
-    reset('naive', { chaos: true });
-    caption('Same network, but every edit is now sent as <strong>“insert this at index i”</strong>. No loss and no duplicates: every message arrives exactly once.');
-    await wait(6000, token);
-    setChaos(false);
-    caption('The typists stop and every message is delivered…');
-    await wait(2500, token);
-    caption('…yet the replicas <strong>disagree for good</strong> (compare the hashes). By the time an edit arrives, its index points somewhere else. Switch to <strong>Tandem CRDT</strong> to see the fix.');
+  naive: {
+    algo: 'naive',
+    async run(token, algo) {
+      setSliders({ latency: 900, loss: 0, dup: 0 });
+      reset(algo, { chaos: true });
+      caption(
+        algo === 'naive'
+          ? 'Same network, but every edit is now sent as <strong>“insert this at index i”</strong>. No loss and no duplicates: every message arrives exactly once.'
+          : 'The same busy, lossless network, now running the Tandem CRDT.',
+      );
+      await wait(6000, token);
+      setChaos(false);
+      caption('The typists stop and every message is delivered…');
+      await wait(2500, token);
+      finish(
+        algo === 'naive'
+          ? '…yet the replicas <strong>disagree for good</strong> (compare the hashes). By the time an edit arrives, its index points somewhere else.'
+          : '…and every replica holds the same text, because edits name characters, not positions.',
+        'naive',
+        algo,
+      );
+    },
   },
 };
 
-$('#scenarios').addEventListener('click', (e) => {
-  const btn = (e.target as HTMLElement).closest('button');
-  const name = btn?.dataset.scenario;
-  if (!btn || !name) return;
+function runScenario(name: string, algo?: Algo) {
+  const scenario = scenarios[name];
+  if (!scenario) return;
   cancelScenario();
-  btn.classList.add('on');
+  lastScenario = name;
+  const btn = document.querySelector<HTMLButtonElement>(`#scenarios [data-scenario="${name}"]`);
+  btn?.classList.add('on');
+  btn?.setAttribute('aria-pressed', 'true');
   if (state.paused) pauseBtn.click();
   const token = scenarioToken;
-  scenarios[name](token)
+  scenario
+    .run(token, algo ?? scenario.algo ?? state.algo)
     .catch(() => {})
     .finally(() => {
-      if (token === scenarioToken) btn.classList.remove('on');
+      if (token === scenarioToken) btn?.classList.remove('on');
     });
+}
+
+$('#scenarios').addEventListener('click', (e) => {
+  const name = (e.target as HTMLElement).closest('button')?.dataset.scenario;
+  if (name) runScenario(name);
 });
 
 // ------------------------------------------------------------------ main loop
@@ -920,5 +1025,8 @@ buildEditors();
 syncOutputs();
 reset('tandem', { chaos: true });
 resizeCanvas();
-window.addEventListener('resize', resizeCanvas);
+new ResizeObserver(() => {
+  resizeCanvas();
+  placeLinkButtons();
+}).observe(canvas);
 requestAnimationFrame(frame);

@@ -89,8 +89,14 @@ export class Doc {
   private readonly vv: VersionVector = {};
   /** Every applied op, in apply order, so peers can catch up. */
   private readonly log: Op[] = [];
-  /** Remote ops that arrived before something they depend on. */
-  private pending: Op[] = [];
+  /**
+   * Remote ops that arrived before something they depend on, filed under the
+   * one thing they are waiting for, so applying an op wakes only its
+   * dependants instead of rescanning everything (O(n) overall, not O(n²)).
+   */
+  private readonly waiting = new Map<string, Op[]>();
+  /** Keys of every op in `waiting`, so resent duplicates are stored once. */
+  private readonly pendingKeys = new Set<string>();
   /** Deletes that hit an already-deleted character (concurrent deletes). */
   private redundantDeletes = 0;
 
@@ -136,7 +142,7 @@ export class Doc {
   }
 
   get pendingCount(): number {
-    return this.pending.length;
+    return this.pendingKeys.size;
   }
 
   get stats() {
@@ -145,7 +151,7 @@ export class Doc {
       nodes: this.nodeCount,
       tombstones: this.nodeCount - this.length,
       ops: this.log.length,
-      pending: this.pending.length,
+      pending: this.pendingKeys.size,
       redundantDeletes: this.redundantDeletes,
       chunks: this.order.chunkCount,
     };
@@ -207,27 +213,63 @@ export class Doc {
    */
   receive(ops: readonly Op[]): Change[] {
     const changes: Change[] = [];
-    for (const op of ops) this.pending.push(op);
-    // Drain until a full pass makes no progress.
-    let progressed = true;
-    while (progressed && this.pending.length > 0) {
-      progressed = false;
-      const still: Op[] = [];
-      for (const op of this.pending) {
-        const state = this.readiness(op);
-        if (state === 'dup') {
-          progressed = true;
-        } else if (state === 'ready') {
-          const change = this.applyRemote(op);
-          if (change) changes.push(change);
-          progressed = true;
-        } else {
-          still.push(op);
-        }
+    const queue: Op[] = [];
+    for (const op of ops) {
+      validate(op);
+      queue.push(op);
+    }
+    while (queue.length > 0) {
+      const op = queue.pop()!;
+      const key = idKey(op.id);
+      const state = this.readiness(op);
+      if (state === 'dup') {
+        this.checkDuplicate(op);
+        continue;
       }
-      this.pending = still;
+      if (state !== 'ready') {
+        if (!this.pendingKeys.has(key)) {
+          this.pendingKeys.add(key);
+          const list = this.waiting.get(state.on);
+          if (list) list.push(op);
+          else this.waiting.set(state.on, [op]);
+        }
+        continue;
+      }
+      this.pendingKeys.delete(key);
+      const change = this.applyRemote(op);
+      if (change) changes.push(change);
+      // Wake whatever was waiting on this op: the next op from the same
+      // replica, and (for an insert) ops that attach to or delete this node.
+      this.wake(`seq:${key}`, queue);
+      if (op.t === 'ins') this.wake(`node:${key}`, queue);
     }
     return mergeChanges(changes);
+  }
+
+  private wake(on: string, queue: Op[]) {
+    const list = this.waiting.get(on);
+    if (!list) return;
+    this.waiting.delete(on);
+    for (const op of list) {
+      this.pendingKeys.delete(idKey(op.id));
+      queue.push(op);
+    }
+  }
+
+  /**
+   * An op whose id we already hold must be the same op. If it is not, two
+   * live Docs are using one replica id (say, a page reloaded and started
+   * counting from 1 again). Their ops would be silently dropped as
+   * duplicates and the replicas would never converge, so fail loudly.
+   */
+  private checkDuplicate(op: Op) {
+    if (op.t !== 'ins') return;
+    const n = this.nodes.get(idKey(op.id));
+    if (!n) return; // the id is a delete we already applied
+    const parentKey = op.p ? idKey(op.p) : ROOT_KEY;
+    if (n.ch !== op.ch || n.side !== op.s || (n.parent?.key ?? ROOT_KEY) !== parentKey) {
+      throw new ReplicaIdConflict(op.id.r);
+    }
   }
 
   /** Every op this replica has that a peer with version `theirs` lacks. */
@@ -251,18 +293,15 @@ export class Doc {
     this.log.push(op);
   }
 
-  private readiness(op: Op): 'ready' | 'dup' | 'wait' {
+  private readiness(op: Op): 'ready' | 'dup' | { on: string } {
     const seen = this.vv[op.id.r] ?? 0;
     if (op.id.c <= seen) return 'dup';
     // Ops from one replica apply in its own order. Because a replica's ops
     // already respect everything it had seen, this plus the parent/target
     // check below is enough for causal delivery.
-    if (op.id.c !== seen + 1) return 'wait';
-    if (op.t === 'ins') {
-      if (op.p && !this.nodes.has(idKey(op.p))) return 'wait';
-    } else if (!this.nodes.has(idKey(op.target))) {
-      return 'wait';
-    }
+    if (op.id.c !== seen + 1) return { on: `seq:${op.id.c - 1}@${op.id.r}` };
+    const dep = op.t === 'ins' ? op.p : op.target;
+    if (dep && !this.nodes.has(idKey(dep))) return { on: `node:${idKey(dep)}` };
     return 'ready';
   }
 
@@ -317,17 +356,43 @@ export class Doc {
   // ---------------------------------------------------------------- inspection
 
   /** A plain snapshot of the tree, for the visualizer. */
-  snapshot(): TreeSnapshot {
-    const walk = (n: CharNode): TreeSnapshot => ({
+  snapshot(limit = Infinity): TreeSnapshot {
+    // Iterative: forward typing makes right chains as deep as the text is
+    // long, which would overflow the call stack if walked recursively.
+    // With a limit, only the first `limit` nodes in document order are kept.
+    const keep = new Set<CharNode>();
+    if (limit !== Infinity) {
+      let count = 0;
+      this.order.forEach((n) => {
+        if (count++ <= limit) keep.add(n);
+      });
+    }
+    const included = (n: CharNode) => limit === Infinity || keep.has(n);
+    const snap = (n: CharNode): TreeSnapshot => ({
       key: n.key,
       ch: n.ch,
       by: n.id.r,
       side: n.side,
       deleted: n !== this.root && !n.visible,
-      left: n.left.map(walk),
-      right: n.right.map(walk),
+      left: [],
+      right: [],
     });
-    return walk(this.root);
+    const top = snap(this.root);
+    const stack: [CharNode, TreeSnapshot][] = [[this.root, top]];
+    while (stack.length > 0) {
+      const [n, s] = stack.pop()!;
+      for (const c of n.left) if (included(c)) {
+        const cs = snap(c);
+        s.left.push(cs);
+        stack.push([c, cs]);
+      }
+      for (const c of n.right) if (included(c)) {
+        const cs = snap(c);
+        s.right.push(cs);
+        stack.push([c, cs]);
+      }
+    }
+    return top;
   }
 
   /** Each visible character's author, for colouring text by who wrote it. */
@@ -345,18 +410,28 @@ export class Doc {
    */
   checkInvariants(): void {
     const walked: CharNode[] = [];
-    const walk = (n: CharNode) => {
+    // Iterative in-order walk (deep chains would overflow recursion).
+    const stack: { n: CharNode; visited: boolean }[] = [{ n: this.root, visited: false }];
+    while (stack.length > 0) {
+      const top = stack.pop()!;
+      const n = top.n;
+      if (top.visited) {
+        walked.push(n);
+        for (let i = n.right.length - 1; i >= 0; i--) stack.push({ n: n.right[i], visited: false });
+        continue;
+      }
       for (let i = 1; i < n.left.length; i++) {
         if (compareIds(n.left[i - 1].id, n.left[i].id) >= 0) throw new Error('left siblings unsorted');
       }
       for (let i = 1; i < n.right.length; i++) {
         if (compareIds(n.right[i - 1].id, n.right[i].id) >= 0) throw new Error('right siblings unsorted');
       }
-      n.left.forEach(walk);
-      walked.push(n);
-      n.right.forEach(walk);
-    };
-    walk(this.root);
+      for (const c of [...n.left, ...n.right]) {
+        if (c.parent !== n) throw new Error('child does not point at its parent');
+      }
+      stack.push({ n, visited: true });
+      for (let i = n.left.length - 1; i >= 0; i--) stack.push({ n: n.left[i], visited: false });
+    }
     const listed: CharNode[] = [];
     this.order.forEach((n) => listed.push(n));
     if (walked.length !== listed.length) throw new Error('order list size mismatch');
@@ -375,6 +450,50 @@ export interface TreeSnapshot {
   deleted: boolean;
   left: TreeSnapshot[];
   right: TreeSnapshot[];
+}
+
+/** Thrown when two different ops claim the same id: a replica id was reused. */
+export class ReplicaIdConflict extends Error {
+  readonly replica: ReplicaId;
+
+  constructor(replica: ReplicaId) {
+    super(`two different ops share an id from replica "${replica}"; replica ids must be unique per session (see newReplicaId)`);
+    this.name = 'ReplicaIdConflict';
+    this.replica = replica;
+  }
+}
+
+/**
+ * A replica id that will not collide with an earlier session's: a readable
+ * prefix plus 48 random bits. Reusing an id after a reload would make the new
+ * session's ops look like duplicates of the old ones.
+ */
+export function newReplicaId(prefix = 'r'): ReplicaId {
+  const bytes = new Uint8Array(6);
+  globalThis.crypto.getRandomValues(bytes);
+  return `${prefix}-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+const isId = (x: unknown): x is Id =>
+  typeof x === 'object' && x !== null && typeof (x as Id).r === 'string' && (x as Id).r.length > 0 && !(x as Id).r.includes('@') && Number.isSafeInteger((x as Id).c) && (x as Id).c > 0;
+
+/** Reject malformed ops from the wire before they can corrupt state. */
+function validate(op: Op): void {
+  const bad = (why: string) => {
+    throw new TypeError(`malformed op: ${why}`);
+  };
+  if (!op || typeof op !== 'object') bad('not an object');
+  if (!isId(op.id)) bad('bad id');
+  if (op.t === 'ins') {
+    if (typeof op.ch !== 'string' || op.ch.length !== 1) bad('ch must be one UTF-16 code unit');
+    if (op.s !== 0 && op.s !== 1) bad('side must be 0 or 1');
+    if (op.p !== null && !isId(op.p)) bad('bad parent');
+    if (op.p && op.p.r === op.id.r && op.p.c >= op.id.c) bad('parent must precede the op');
+  } else if (op.t === 'del') {
+    if (!isId(op.target)) bad('bad target');
+  } else {
+    bad('unknown type');
+  }
 }
 
 function sortedIndex(list: CharNode[], id: Id): number {

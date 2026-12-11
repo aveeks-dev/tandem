@@ -126,11 +126,13 @@ test('ops applied in any order give the same document', () => {
     assert.equal(oneByOne.text(), reference.text());
     assert.equal(shuffled.pendingCount, 0);
     shuffled.checkInvariants();
+    oneByOne.checkInvariants();
+    reference.checkInvariants();
   }
 });
 
 test('fuzz: replicas on a lossy, partitioned network always converge', () => {
-  const seeds = Number(process.env.FUZZ_SEEDS ?? 300);
+  const seeds = Number(process.env.FUZZ_SEEDS ?? 2000);
   let maxRounds = 0;
   for (let seed = 1; seed <= seeds; seed++) {
     const rng = new Rng(seed * 7919);
@@ -179,4 +181,102 @@ test('the naive index protocol really does diverge (the demo is honest)', async 
     if (!net.converged()) diverged++;
   }
   assert.ok(diverged > 40, `naive diverged in only ${diverged}/50 runs`);
+});
+
+test('typing backwards (cursor stays put) never interleaves either', () => {
+  const rng = new Rng(11);
+  for (let trial = 0; trial < 300; trial++) {
+    const a = new Doc('a');
+    const b = new Doc('b');
+    b.receive(a.insert(0, 'base text here'));
+    const at = rng.int(0, a.length);
+    const wa = 'PQRSTU'.slice(0, rng.int(2, 6));
+    const wb = 'vwxyz'.slice(0, rng.int(2, 5));
+    // Each character goes in front of the previous one, like typing with the
+    // cursor pinned (or pasting words in reverse).
+    const opsA: Op[] = [];
+    const opsB: Op[] = [];
+    for (let k = wa.length - 1; k >= 0; k--) opsA.push(...a.insert(at, wa[k]));
+    for (let k = wb.length - 1; k >= 0; k--) opsB.push(...b.insert(at, wb[k]));
+    a.receive(rng.shuffle(opsB));
+    b.receive(rng.shuffle(opsA));
+    assert.equal(a.text(), b.text());
+    assert.ok(a.text().includes(wa) && a.text().includes(wb), a.text());
+  }
+});
+
+test('the Change stream reproduces text() exactly, so editors stay in sync', () => {
+  for (let seed = 1; seed <= 150; seed++) {
+    const rng = new Rng(seed);
+    const net = new Network(['a', 'b', 'c'], seed, { dropRate: 0.2, dupRate: 0.2, maxLatency: 300 });
+    const mirror: Record<string, string> = { a: '', b: '', c: '' };
+    const apply = (r: string, changes: { kind: string; index: number; text?: string; length?: number }[]) => {
+      for (const c of changes) {
+        const s = mirror[r];
+        mirror[r] = c.kind === 'insert' ? s.slice(0, c.index) + c.text + s.slice(c.index) : s.slice(0, c.index) + s.slice(c.index + c.length!);
+      }
+    };
+    for (let step = 0; step < 80; step++) {
+      const r = rng.pick(['a', 'b', 'c']);
+      net.broadcast(r, randomEdit(net.doc(r), rng));
+      mirror[r] = net.doc(r).text();
+      if (rng.chance(0.1)) net.antiEntropy();
+      for (const d of net.advance(rng.int(0, 100))) apply(d.packet.to, d.changes);
+    }
+    net.healAll();
+    for (let round = 0; round < 30 && !net.converged(); round++) {
+      for (const d of net.drain()) apply(d.packet.to, d.changes);
+      net.antiEntropy();
+    }
+    for (const d of net.drain()) apply(d.packet.to, d.changes);
+    for (const r of ['a', 'b', 'c']) assert.equal(mirror[r], net.doc(r).text(), `seed ${seed} replica ${r}`);
+  }
+});
+
+test('deep documents (long typed runs) do not overflow the stack', () => {
+  const doc = new Doc('a');
+  for (let i = 0; i < 50; i++) doc.insert(doc.length, 'x'.repeat(1000));
+  doc.checkInvariants();
+  assert.equal(doc.snapshot(100).right.length, 1);
+  const copy = new Doc('b');
+  copy.receive(doc.opsSince({}));
+  assert.equal(copy.text(), doc.text());
+});
+
+test('out-of-order delivery is linear, and blocked duplicates are stored once', () => {
+  const src = new Doc('a');
+  const ops = src.insert(0, 'y'.repeat(20000));
+  const t0 = performance.now();
+  const dst = new Doc('b');
+  dst.receive([...ops].reverse());
+  assert.equal(dst.text(), src.text());
+  assert.ok(performance.now() - t0 < 500, `took ${performance.now() - t0} ms`);
+  const late = new Doc('c');
+  const tail = ops.slice(1, 5);
+  for (let i = 0; i < 200; i++) late.receive(tail);
+  assert.equal(late.pendingCount, 4);
+  late.receive([ops[0]]);
+  assert.equal(late.pendingCount, 0);
+});
+
+test('a reused replica id is detected instead of silently diverging', async () => {
+  const { ReplicaIdConflict } = await import('../src/core/doc.ts');
+  const a1 = new Doc('a');
+  const b = new Doc('b');
+  b.receive(a1.insert(0, 'hi'));
+  const a2 = new Doc('a'); // same id, e.g. after a page reload
+  const ops = a2.insert(0, 'NEW');
+  assert.throws(() => b.receive(ops), ReplicaIdConflict);
+});
+
+test('malformed ops from the wire are rejected', () => {
+  const d = new Doc('a');
+  const bad: unknown[] = [
+    { t: 'ins', id: { r: 'x', c: 1 }, ch: 'XYZ', p: null, s: 1 },
+    { t: 'ins', id: { r: 'x', c: 1 }, ch: 'a', p: null, s: 2 },
+    { t: 'ins', id: { r: 'x', c: 1 }, ch: 'a', p: { r: 'x', c: 1 }, s: 1 },
+    { t: 'del', id: { r: 'x', c: 0 }, target: { r: 'y', c: 1 } },
+    { t: 'nope', id: { r: 'x', c: 1 } },
+  ];
+  for (const op of bad) assert.throws(() => d.receive([op as Op]), TypeError);
 });

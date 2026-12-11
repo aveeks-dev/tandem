@@ -9,6 +9,7 @@
 
 import { Doc, type Op } from '../src/core/doc.ts';
 import { Rng } from '../src/core/rng.ts';
+import { decode, encode } from '../src/core/codec.ts';
 
 type Edit = { at: number; del: number; ins: string };
 
@@ -88,8 +89,11 @@ const [, mergeMs] = time(() => {
 });
 if (a.text() !== b.text()) throw new Error('concurrent merge diverged');
 
-// 4. Wire size, as JSON (no compression or run-length encoding yet).
+// 4. Wire size: JSON versus Tandem's run-length binary encoding.
 const bytes = Buffer.byteLength(JSON.stringify(local.ops));
+const [packed, encMs] = time(() => encode(local.ops));
+const [unpacked, decMs] = time(() => decode(packed));
+if (unpacked.length !== local.ops.length) throw new Error('codec lost ops');
 
 const stats = local.doc.stats;
 console.log(`Tandem benchmark, ${fmt(N)} edits (Node ${process.version})`);
@@ -97,4 +101,5 @@ console.log(`  final document          ${fmt(stats.visible)} chars, ${fmt(stats.
 console.log(`  local edits             ${fmt(localMs)} ms  (${fmt((N / localMs) * 1000)} edits/s)`);
 console.log(`  remote replay           ${fmt(remoteMs)} ms  (${fmt((local.ops.length / remoteMs) * 1000)} ops/s)`);
 console.log(`  2-way concurrent merge  ${fmt(mergeMs)} ms  (${fmt(opsA.length + opsB.length)} ops, result ${fmt(a.length)} chars)`);
-console.log(`  history on the wire     ${(bytes / 1e6).toFixed(1)} MB JSON, ${(bytes / local.ops.length).toFixed(0)} B/op`);
+console.log(`  history as JSON         ${(bytes / 1e6).toFixed(1)} MB, ${(bytes / local.ops.length).toFixed(0)} B/op`);
+console.log(`  history encoded         ${(packed.length / 1e6).toFixed(2)} MB, ${(packed.length / local.ops.length).toFixed(2)} B/op (${(bytes / packed.length).toFixed(0)}x smaller; encode ${fmt(encMs)} ms, decode ${fmt(decMs)} ms)`);
