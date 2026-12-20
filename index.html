@@ -14,7 +14,7 @@
     <header class="top">
       <div class="brand">
         <h1><span class="mark"><i></i><i></i></span>Tandem</h1>
-        <p class="tagline">A collaborative-text CRDT built from scratch. <em>Break the network. Watch it heal.</em></p>
+        <p class="tagline">A collaborative-text CRDT built from scratch. <em>Break the network. Watch it heal.</em> <a href="#packet-replay">Step through a packet trace ↓</a></p>
       </div>
       <div id="status" class="status" aria-hidden="true"></div>
       <div id="statusSr" class="sr-only" role="status" aria-live="polite"></div>
@@ -77,6 +77,21 @@
         </div>
       </section>
 
+      <section id="packet-replay" class="panel packet-replay" aria-labelledby="packet-title">
+        <h2 id="packet-title">Packet replay</h2>
+        <p>Step through a fixed delivery order and compare how each algorithm applies the same edits.</p>
+        <div class="replay-controls">
+          <label>Scenario <select id="replay-scenario"><option value="dependency">Missing dependency</option><option value="collision">Concurrent inserts</option></select></label>
+          <button class="ghost" id="replay-prev">Previous</button>
+          <button class="ghost" id="replay-next">Next</button>
+          <a id="replay-link" href="#packet-replay">Link to this step</a>
+        </div>
+        <label class="replay-step">Replay step <input id="replay-step" type="range" min="0" value="0" /></label>
+        <p id="replay-event" aria-live="polite"></p>
+        <table class="tbl"><thead><tr><th scope="col">Algorithm</th><th scope="col">Alice</th><th scope="col">Bob</th></tr></thead><tbody id="replay-states"></tbody></table>
+        <p id="replay-note"></p>
+      </section>
+
       <section class="explain">
         <article>
           <h3><span>01</span>A tree, not indices</h3>
@@ -103,5 +118,6 @@
     </footer>
 
     <script type="module" src="/src/ui/main.ts"></script>
+    <script type="module" src="/src/ui/replay.ts"></script>
   </body>
 </html>
