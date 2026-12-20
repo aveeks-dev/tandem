@@ -6,6 +6,8 @@ Demo: https://tandem-seven-gilt.vercel.app
 
 In the demo you can cut links between replicas, drop or duplicate packets, and add latency, then watch all three copies end up with the same text. There's also a "naive indices" mode that syncs edits as "insert at position i", to show why that doesn't work.
 
+The **Packet replay** panel steps through two fixed traces. Send an insert before its anchor to watch Tandem buffer it, or cross two same-position inserts to see why the index-based baseline diverges. Each step has a shareable link.
+
 ## How it works
 
 Each character gets a unique id and is stored in a tree, based on the Fugue algorithm (Weidner and Kleppmann, 2023). The document is an in-order walk of the tree, and siblings are sorted by id, so any two replicas with the same set of characters show the same text no matter what order the edits arrived in. When two people type at the same spot at the same time, their words don't get mixed together letter by letter.

@@ -717,3 +717,13 @@ h2 {
     transition: none;
   }
 }
+
+.packet-replay { margin: 1rem 0; padding: clamp(14px, 3vw, 25px); scroll-margin-top: 1rem; }
+.packet-replay h2 { margin: 0; }
+.packet-replay .tbl th { text-align: left; }
+.replay-controls { display: flex; align-items: center; gap: .7rem; flex-wrap: wrap; }
+.replay-controls select { color: var(--fg); background: var(--bg-2); font: inherit; border: 1px solid var(--line-2); border-radius: 4px; padding: .3rem; max-width: 100%; }
+.replay-controls button:disabled { opacity: .5; cursor: default; }
+.replay-step { margin-top: 1rem; display: grid; gap: .3rem; }
+.replay-step input { width: 100%; accent-color: var(--bob); }
+#replay-note { color: var(--muted); }
