@@ -116,3 +116,17 @@ const [, repairMs] = time(() => {
   }
 });
 console.log(`  ${fmt(requests)} repairs of ${gap} ops  ${repairMs.toFixed(2)} ms total`);
+
+// Keep the same 20k reverse-run workload as the scheduler regression test.
+// Compare one reversed batch with individual packets missing the first edit.
+const size = Math.min(20_000, N);
+const reversed = new Doc('source').insert(0, 'y'.repeat(size)).reverse();
+for (const mode of ['batch', 'packets']) {
+  const dst = new Doc('destination');
+  const [, elapsed] = time(() => {
+    if (mode === 'batch') dst.receive(reversed);
+    else for (const op of reversed) dst.receive([op]);
+    if (dst.pendingCount || dst.text() !== 'y'.repeat(size)) throw new Error('reverse replay diverged');
+  });
+  console.log(`  reverse ${mode.padEnd(15)} ${elapsed.toFixed(2)} ms (${fmt(size)} ops)`);
+}

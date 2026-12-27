@@ -243,20 +243,53 @@ test('deep documents (long typed runs) do not overflow the stack', () => {
   assert.equal(copy.text(), doc.text());
 });
 
-test('out-of-order delivery is linear, and blocked duplicates are stored once', () => {
+// Count scheduling work directly. Machine load and GC can obscure regressions
+// in a wall-clock test. Keep the timing measurements in bench/bench.ts.
+function countChecks(doc: Doc) {
+  const check = doc['readiness'].bind(doc);
+  let calls = 0;
+  doc['readiness'] = op => {
+    calls++;
+    return check(op);
+  };
+  return () => calls;
+}
+
+test('reverse runs check each edit once in bulk and at most twice across packets', () => {
   const src = new Doc('a');
   const ops = src.insert(0, 'y'.repeat(20000));
-  const t0 = performance.now();
   const dst = new Doc('b');
+  const bulkChecks = countChecks(dst);
   dst.receive([...ops].reverse());
   assert.equal(dst.text(), src.text());
-  assert.ok(performance.now() - t0 < 500, `took ${performance.now() - t0} ms`);
+  assert.equal(bulkChecks(), ops.length);
+
+  // A single reversed batch takes the contiguous-run fast path. Split it
+  // across packets to actually exercise a long chain of blocked edits.
+  const split = new Doc('c');
+  const packetChecks = countChecks(split);
+  for (let i = ops.length - 1; i > 0; i--) split.receive([ops[i]]);
+  assert.equal(split.pendingCount, ops.length - 1);
+  assert.equal(packetChecks(), ops.length - 1);
+  split.receive([ops[0]]);
+  assert.equal(packetChecks(), 2 * ops.length - 1);
+  assert.equal(split.pendingCount, 0);
+  assert.equal(split.text(), src.text());
+  split.checkInvariants();
+});
+
+test('blocked duplicates do not re-enter the scheduler', () => {
+  const ops = new Doc('a').insert(0, 'abcde');
   const late = new Doc('c');
+  const checks = countChecks(late);
   const tail = ops.slice(1, 5);
   for (let i = 0; i < 200; i++) late.receive(tail);
   assert.equal(late.pendingCount, 4);
+  assert.equal(checks(), 4);
   late.receive([ops[0]]);
   assert.equal(late.pendingCount, 0);
+  assert.equal(checks(), 9);
+  assert.equal(late.text(), 'abcde');
 });
 
 test('a reused replica id is detected instead of silently diverging', async () => {
@@ -343,4 +376,29 @@ test('a stable character ID distinguishes missing, shifted and deleted nodes acr
     assert.deepEqual(doc.inspect(key), { text: 'b', parent: '1@alice', index: null });
     assert.equal(doc.inspect('root'), null);
   }
+});
+
+test('a delete can wait first for its author and then for a shared foreign target', () => {
+  const target = new Doc('origin').insert(0, 'x');
+  const dst = new Doc('reader');
+  const checks = countChecks(dst);
+  const authors = 64;
+  for (let i = 0; i < authors; i++) {
+    const writer = new Doc('writer' + i);
+    const prefix = writer.insert(0, 'a');
+    writer.receive(target);
+    dst.receive(writer.delete(writer.text().indexOf('x'), 1));
+    dst.receive(prefix);
+  }
+  // Each delete waited for its prefix, then moved to the same node bucket.
+  assert.equal(dst.pendingCount, authors);
+  assert.equal(checks(), 3 * authors);
+  dst.receive(new Doc('noise').insert(0, 'z'.repeat(1000)));
+  assert.equal(checks(), 3 * authors + 1000);
+  dst.receive(target);
+  assert.equal(checks(), 4 * authors + 1001);
+  assert.equal(dst.pendingCount, 0);
+  assert.equal(dst.length, authors + 1000);
+  assert.ok(!dst.text().includes('x'));
+  dst.checkInvariants();
 });

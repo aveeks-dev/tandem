@@ -13,6 +13,12 @@ Turn off **Robot typists** and reset the simulator. In **Inside the CRDT**, sele
 
 The tree draws up to 600 nodes. The position readout looks up the selected ID directly in each document, even beyond the drawing limit. “Not applied” means the insertion is absent or still waiting for a dependency. Positions are one-based UTF-16 units, so a single emoji can occupy two nodes.
 
+## What happens when edits arrive backwards?
+
+A reversed batch from one author can be validated and applied in counter order. With 20,000 edits that takes 20,000 readiness checks. Send each edit separately in reverse order and 19,999 must first wait for a predecessor. The first edit unlocks the chain for a total of 39,999 checks.
+
+The scheduler indexes blocked edits by missing counter or character ID. A delete can wait for both in sequence. [Tests](../test/doc.test.ts) count these checks directly, including 64 deletes waiting for the same character while 1,000 unrelated edits arrive. These counts measure scheduling work only. Run `npm run bench` to time the full replay in both delivery modes.
+
 ## Results
 
 The original run used a 1,000,000-edit synthetic trace on Node 24. Reproduce the workload with `npm run bench -- 1000000`. Throughput depends on the machine.
