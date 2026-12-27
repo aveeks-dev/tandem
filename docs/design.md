@@ -29,6 +29,10 @@ Each step processes one packet in deadline order, using send order to break ties
 
 Open [two tabs](https://tandem-seven-gilt.vercel.app/#tabs) and expand **Which “o” did you delete?** in both. Disconnect one tab. Use the buttons to select the first “o” of “noon” in one tab and the second in the other. Press Backspace on each selection. Both documents now say “non”. Reconnect and both say “nn”. Repeat in a fresh room with the same “o” twice and both keep “non”.
 
+**Replay this tab’s edits** shows which operation first removed each repeated target in this copy. Try deleting both “o”s in both tabs while disconnected. After reconnecting, use **Before** to highlight the target in the text, then **First** and **Again** to compare the two steps. Each tab applied its own deletion first. Both retained the other tab’s operations without deleting more text. **Next overlap** cycles through the shared targets.
+
+The replay indexes the first deletion of each insertion ID in a single pass over the decoded log. Duplicate delivery of the same operation creates no extra entry. Two independent deletions targeting the same ID do. Counts use UTF-16 units, so deleting the same emoji in two tabs can create two overlaps.
+
 The older textarea adapter matched the longest common prefix. Both deletions looked like removal of the second “o”, so the editor sent two operations targeting the same character. For a pure insertion or deletion, the adapter now tries the collapsed caret after input and checks that the entire prefix and suffix match around the candidate edit. A split surrogate pair or a failed match falls back to the text diff. This preserves the target of ordinary repeated-letter edits without claiming to recover every possible replacement from a textarea value.
 
 ## Follow a character

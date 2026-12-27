@@ -34,7 +34,7 @@
       <div id="room-stats"></div>
       <details id="room-letters">
         <summary>Which “o” did you delete?</summary>
-        <p>Disconnect one tab. Select the first “o” of “noon” here and the second in the other tab. Delete each selection, then reconnect. Both tabs read “non” offline. How many letters survive the merge?</p>
+        <p>Disconnect one tab. Select the first “o” of “noon” here and the second in the other tab. Delete each selection, then reconnect. Both tabs read “non” offline. How many letters survive the merge? In a fresh room, delete the same “o” twice and open the replay to compare.</p>
         <div class="letter-picks">
           <button class="ghost">First “o”<span></span></button>
           <button class="ghost">Second “o”<span></span></button>
@@ -62,7 +62,18 @@
           <p id="review-size"></p>
           <label for="review-step" id="review-label"></label>
           <input type="range" min="1" id="review-step">
+          <p id="review-effect" role="status"></p>
           <pre id="review-text" tabindex="0" aria-label="Text at this step"></pre>
+          <div id="review-overlap" hidden>
+            <strong>Two deletes, one target</strong>
+            <p id="overlap-detail" role="status"></p>
+            <div class="overlap-actions">
+              <button class="ghost" id="before-delete">Before</button>
+              <button class="ghost" id="first-delete"></button>
+              <button class="ghost" id="repeat-delete"></button>
+              <button class="ghost" id="next-overlap">Next overlap</button>
+            </div>
+          </div>
         </div>
         <p id="review-status" role="status"></p>
         <button class="ghost" id="review-refresh">Refresh replay</button>

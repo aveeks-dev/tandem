@@ -117,9 +117,50 @@ export function setupRoom() {
   const refresh = dialog.querySelector<HTMLButtonElement>('#review-refresh')!;
   let snapshot: ReturnType<typeof review> = null;
 
+  const comparison = dialog.querySelector<HTMLElement>('#review-overlap')!;
+  const beforeDelete = dialog.querySelector<HTMLButtonElement>('#before-delete')!;
+  const firstDelete = dialog.querySelector<HTMLButtonElement>('#first-delete')!;
+  const repeatDelete = dialog.querySelector<HTMLButtonElement>('#repeat-delete')!;
+  const nextOverlap = dialog.querySelector<HTMLButtonElement>('#next-overlap')!;
+  let overlapIndex = 0;
+
+  function showOverlap() {
+    const pair = snapshot?.overlaps[overlapIndex];
+    comparison.hidden = !pair;
+    if (!snapshot || !pair) return;
+    const total = snapshot.overlaps.length;
+    // JSON escaping keeps line breaks and isolated surrogate units legible.
+    dialog.querySelector('#overlap-detail')!.textContent =
+      (total > 1 ? (overlapIndex + 1) + ' of ' + total + ' · ' : '') +
+      JSON.stringify(pair.unit) + ' · ' + pair.target + ' disappeared in step ' + pair.first +
+      ' on this tab. Step ' + pair.again + ' targeted the same ID again.';
+    firstDelete.textContent = 'First · ' + pair.first;
+    repeatDelete.textContent = 'Again · ' + pair.again;
+    beforeDelete.setAttribute('aria-pressed', String(step.valueAsNumber === pair.first - 1));
+    firstDelete.setAttribute('aria-pressed', String(step.valueAsNumber === pair.first));
+    repeatDelete.setAttribute('aria-pressed', String(step.valueAsNumber === pair.again));
+    nextOverlap.hidden = total === 1;
+  }
+
+  function jumpToDelete(which: 'before' | 'first' | 'again') {
+    if (!snapshot) return;
+    const pair = snapshot.overlaps[overlapIndex];
+    step.valueAsNumber = which === 'before' ? pair.first - 1 : pair[which];
+    showStep();
+  }
+
+  beforeDelete.onclick = () => jumpToDelete('before');
+  firstDelete.onclick = () => jumpToDelete('first');
+  repeatDelete.onclick = () => jumpToDelete('again');
+  nextOverlap.onclick = () => {
+    if (!snapshot) return;
+    overlapIndex = (overlapIndex + 1) % snapshot.overlaps.length;
+    jumpToDelete('again');
+  };
+
   function showStep() {
     if (!snapshot) return;
-    const run = snapshot.at(step.valueAsNumber);
+    const run = snapshot.at(step.valueAsNumber, snapshot.overlaps[overlapIndex]?.target);
     const author = run.author === 'starter' ? 'Starting text'
       : run.author === room.doc.replica ? 'You' : 'Tab ' + run.author.slice(-6);
     const count = run.end - run.start;
@@ -127,11 +168,30 @@ export function setupRoom() {
       ' · ' + count + ' ' + run.action + (count === 1 ? '' : 's') + ' · ' + run.deleted + ' tombstone' + (run.deleted === 1 ? '' : 's');
     dialog.querySelector('#review-label')!.textContent = label;
     step.setAttribute('aria-valuetext', label);
-    dialog.querySelector('#review-text')!.textContent = run.text || '(empty document)';
+    const preview = dialog.querySelector<HTMLElement>('#review-text')!;
+    if (run.index === null) {
+      preview.textContent = run.text || '(empty document)';
+    } else {
+      // Highlight the whole Unicode scalar even if the target is its low surrogate.
+      const i = run.index;
+      const start = i > 0 && run.text.codePointAt(i - 1)! > 0xffff ? i - 1 : i;
+      const end = start + (run.text.codePointAt(start)! > 0xffff ? 2 : 1);
+      const mark = document.createElement('mark');
+      mark.textContent = run.text.slice(start, end);
+      preview.replaceChildren(run.text.slice(0, start), mark, run.text.slice(end));
+      preview.scrollTop = mark.offsetTop - preview.clientHeight / 2;
+    }
+    const removed = count - run.repeats;
+    dialog.querySelector('#review-effect')!.textContent = run.action === 'insert' ? ''
+      : removed === 0 ? 'No text changed. Every target was already deleted.'
+      : 'Removed ' + removed + ' visible UTF-16 ' + (removed === 1 ? 'unit.' : 'units.') +
+        (run.repeats ? ' ' + run.repeats + (run.repeats === 1 ? ' target was already gone.' : ' targets were already gone.') : '');
+    showOverlap();
   }
 
   function capture() {
     snapshot = null;
+    overlapIndex = 0;
     body.hidden = true;
     refresh.disabled = true;
     if (!historyPanel.open || !dialog.open) return;

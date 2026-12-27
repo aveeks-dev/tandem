@@ -444,3 +444,42 @@ test('Back returns to the original private draft created from the generic tabs l
   await expect(editor).toHaveValue('Private draft');
   await expect(page.locator('#room-toggle')).toHaveText('Reconnect');
 });
+
+test('two offline deletions of the same letters have different local histories but one result', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/#tabs');
+  const peer = await openPeer(page);
+  await peer.locator('#room-toggle').click();
+  for (const tab of [page, peer]) {
+    await tab.bringToFront();
+    await tab.locator('#room-text').fill('Let’s meet at nn.');
+  }
+  await peer.locator('#room-toggle').click();
+  for (const tab of [page, peer]) {
+    await tab.bringToFront();
+    await expect(tab.locator('#room-status')).toHaveText('Version counters match');
+    await tab.locator('#room-history summary').click();
+    const detail = tab.locator('#overlap-detail');
+    await expect(detail).toContainText('1 of 2 · "o" · 16@starter');
+    await expect(tab.locator('#review-effect')).toContainText('No text changed');
+    await tab.locator('#before-delete').click();
+    const highlight = tab.locator('#review-text mark');
+    await expect(highlight).toHaveText('o');
+    expect(await highlight.evaluate(el => el.previousSibling?.textContent)).toBe('Let’s meet at n');
+    await tab.locator('#first-delete').click();
+    await expect(highlight).toHaveCount(0);
+    await expect(tab.locator('#review-label')).toContainText('Step 2 of 3 · You');
+    await expect(tab.locator('#review-effect')).toContainText('Removed 2 visible');
+    await expect(tab.locator('#review-text')).toHaveText('Let’s meet at nn.');
+    await tab.locator('#repeat-delete').press('Enter');
+    await expect(tab.locator('#review-label')).toContainText('Step 3 of 3 · Tab ');
+    await expect(tab.locator('#review-text')).toHaveText('Let’s meet at nn.');
+    await tab.locator('#next-overlap').click();
+    await expect(detail).toContainText('2 of 2 · "o" · 17@starter');
+    await tab.locator('#before-delete').click();
+    expect(await highlight.evaluate(el => el.previousSibling?.textContent)).toBe('Let’s meet at no');
+    expect(await tab.locator('#room').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(tab.locator('#room-text')).toHaveValue('Let’s meet at nn.');
+  }
+  await peer.close();
+});

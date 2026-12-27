@@ -47,7 +47,9 @@
 #room-history p { margin: 4px 0 10px; line-height: 1.6; }
 #room-history #review-size { color: var(--good); }
 #review-step { width: 100%; height: 36px; accent-color: var(--bob); }
+#review-text mark { background: var(--carol); color: var(--bg); }
 #review-text {
+  position: relative;
   font: 15px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
   max-height: 160px; overflow: auto; padding: 12px; margin: 0 0 12px;
   border-radius: 8px; background: var(--bg);
@@ -60,3 +62,13 @@
 .letter-picks span { display: block; margin-top: 4px; font: 12px/1.5 var(--mono); color: var(--carol); }
 .letter-picks button:disabled { cursor: default; color: var(--muted); }
 .letter-picks button:disabled span { color: #c0c8d3; }
+
+#review-overlap {
+  margin-bottom: 14px; padding: 12px; border-left: 3px solid var(--carol);
+  background: var(--bg); border-radius: 6px; overflow-wrap: anywhere;
+}
+#review-overlap strong { color: var(--carol); }
+.overlap-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.overlap-actions button.ghost { min-height: 40px; }
+.overlap-actions button[aria-pressed=true] { background: var(--bob); color: var(--bg); }
+.overlap-actions [hidden] { display: none; }
