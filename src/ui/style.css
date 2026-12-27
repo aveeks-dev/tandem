@@ -848,3 +848,9 @@ h2 {
 #packet-tools button:disabled { opacity: .55; cursor: default; }
 #packet-tools button:enabled, #queue-count { color: var(--bob); }
 #packet-note { color: #c0c8d3; line-height: 1.55; margin: 10px 0 0; }
+
+#packet-history { margin-top: 10px; border-top: 1px solid var(--line-2); }
+#packet-history summary { cursor: pointer; padding: 12px 0; color: var(--bob); }
+#packet-history ol { margin: 0; padding: 0; list-style: none; }
+#packet-history li { display: grid; grid-template-columns: 6em 1fr; padding: 8px 0; border-top: 1px solid var(--line-2); line-height: 1.5; }
+#packet-history time { color: var(--carol); font-variant-numeric: tabular-nums; }

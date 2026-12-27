@@ -6,7 +6,7 @@ A TypeScript collaborative editor. [Try two real tabs](https://tandem-seven-gilt
 
 Change any author’s edit to try another case. [Tests](test/orders.test.ts) cover all 1,331 combinations. The position-based version produces different texts across delivery orders in 1,311 cases. Tandem converges in all 1,331.
 
-[Repair two blocked packets](https://tandem-seven-gilt.vercel.app/?lab=repair) · [Replay a missing edit](https://tandem-seven-gilt.vercel.app/?trace=dependency&step=3#packet-replay) · [Design, benchmarks and limits](docs/design.md)
+[Repair two blocked packets](https://tandem-seven-gilt.vercel.app/?lab=repair) · [Why three repairs for two peers?](https://tandem-seven-gilt.vercel.app/?lab=race) · [Design, benchmarks and limits](docs/design.md)
 
 ## Run locally
 

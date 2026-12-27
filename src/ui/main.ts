@@ -176,6 +176,22 @@ const packetNote = $('#packet-note');
 const nextPacket = $<HTMLButtonElement>('#next-packet');
 const sendCounters = $<HTMLButtonElement>('#send-counters');
 
+const packetHistory = $<HTMLDetailsElement>('#packet-history');
+const receipts = packetHistory.querySelector('ol')!;
+
+function recordPacket(now: number, description: string) {
+  const item = document.createElement('li');
+  const time = document.createElement('time');
+  time.dateTime = 'PT' + (now / 1000).toFixed(3) + 'S';
+  time.textContent = Math.round(now) + ' ms';
+  item.append(time, description);
+  receipts.append(item);
+  if (receipts.childElementCount > 24) receipts.firstElementChild!.remove();
+  $('#receipt-count').textContent = receipts.childElementCount === 24
+    ? 'last 24' : String(receipts.childElementCount);
+  packetHistory.hidden = false;
+}
+
 function showQueue() {
   const count = state.net.packets.length;
   $('#queue-count').textContent = count + (count === 1 ? ' packet queued' : ' packets queued');
@@ -191,6 +207,7 @@ nextPacket.onclick = () => {
   const net = state.net;
   const sent = net.counters.sent;
   const start = net.now;
+  const counts = IDS.map(id => net.doc(id).appliedCount);
   const event = net.stepPacket();
   if (!event) return;
   // Manual deliveries advance packet timestamps, not scenario deadlines.
@@ -207,7 +224,9 @@ nextPacket.onclick = () => {
     : outcome === 'dropped' ? 'Lost in transit.'
     : msg.kind === 'sync' ? (net.counters.sent > sent ? 'Repair queued.' : 'No missing edits to send.')
     : changes.length ? 'Text updated.'
-    : 'Delivered without changing the text.';
+    : state.algo === 'tandem' && net.doc(to).appliedCount === counts[IDS.indexOf(to)] && !net.doc(to).pendingCount
+      ? 'Already applied. No duplicate text.'
+      : 'Delivered without changing the text.';
   const held = net.doc(to).pendingCount;
   let summary = '';
   if (!net.packets.length) {
@@ -217,8 +236,10 @@ nextPacket.onclick = () => {
       : LINKS.some(([a,b]) => net.isCut(IDS[a], IDS[b])) ? ' Heal links, then send counters.'
       : ' Send counters to check for gaps.';
   }
-  packetNote.textContent = '#' + (packet.seq + 1) + ' · ' + name(from) + ' → ' + name(to) + ' · ' + label +
-    '. ' + result + (held ? ' ' + name(to) + ' has ' + held + ' pending.' : '') + summary;
+  const description = '#' + (packet.seq + 1) + ' · ' + name(from) + ' → ' + name(to) + ' · ' + label +
+    '. ' + result + (held ? ' ' + name(to) + ' has ' + held + ' pending.' : '');
+  recordPacket(net.now, description);
+  packetNote.textContent = description + summary;
 };
 
 sendCounters.onclick = () => {
@@ -913,14 +934,17 @@ function handleDelivery(d: Delivery, now: number) {
   }
 }
 
-function reset(algo: Algo, opts: { chaos?: boolean; seedText?: string | null } = {}) {
+function reset(algo: Algo, opts: { chaos?: boolean; seedText?: string | null; seed?: number } = {}) {
+  receipts.replaceChildren();
+  packetHistory.hidden = true;
+  packetHistory.open = false;
   if (state.paused) packetNote.textContent = packetHint;
   tracked = '';
   tracker.hidden = true;
   displayed = [];
   state.algo = algo;
   setAlgoButtons();
-  const seed = rng.int(1, 2 ** 30);
+  const seed = opts.seed ?? rng.int(1, 2 ** 30);
   state.net = new Network<AnyDoc>(IDS, seed, readSettings(), (r) => (algo === 'tandem' ? new Doc(r) : new NaiveDoc(r)));
   state.gossipRounds = 0;
   state.sinceGossip = 0;
@@ -1210,15 +1234,22 @@ if (import.meta.env.DEV) {
 
 buildEditors();
 syncOutputs();
-if (new URLSearchParams(location.search).get('lab') === 'repair') {
-  setSliders({ loss: 0, dup: 0 });
-  reset('tandem', { chaos: false, seedText: 'Let’s meet at noon.' });
+const lab = new URLSearchParams(location.search).get('lab');
+if (lab === 'repair' || lab === 'race') {
+  // Same edit, different delays. Seed 22 lets Carol answer Bob's stale
+  // counter before Alice's original repair reaches him.
+  const race = lab === 'race';
+  setSliders({ latency: 700, loss: 0, dup: 0 });
+  reset('tandem', { chaos: false, seedText: 'Let’s meet at noon.', seed: race ? 22 : 1 });
   pauseBtn.click();
   state.net.isolate('alice', true);
   refreshIsolation();
   localEdit('alice', 'Let’s meet outside at noon.');
   packetNote.textContent = 'Alice added “outside” while offline. Choose Next packet twice to see what reaches Bob and Carol.';
-  caption('After both packets are blocked, choose <strong>Heal links</strong>, then <strong>Send counters</strong>. Step through the six reports and two repairs until every copy says “outside”.');
+  caption('After both packets are blocked, choose <strong>Heal links</strong>, then <strong>Send counters</strong>. ' +
+    (race
+      ? 'Step until the queue empties. Why do three repairs reach just two peers? Check Manual deliveries for Carol’s reply. <a href="?lab=repair" target="_blank" rel="noopener">Compare two repairs in a new tab ↗</a>'
+      : 'Step through six reports and two repairs. <a href="?lab=race" target="_blank" rel="noopener">Try the same edit with a late reply in a new tab ↗</a>'));
 } else {
   reset('tandem', { chaos: !reducedMotion });
 }

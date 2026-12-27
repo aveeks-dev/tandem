@@ -314,13 +314,16 @@ test('step through a partition and repair it without starting the clock', async 
   await expect(queue).toHaveText('6 packets queued');
   await expect(next).toBeFocused();
   let repairs = 0;
-  for (let i = 0; i < 8; i++) {
+  // A delayed report can trigger an extra reply from either newly repaired peer.
+  for (let i = 0; i < 6 + repairs && i < 10; i++) {
     const prior = await report.textContent();
     await next.press('Enter');
     await expect(report).not.toHaveText(prior!);
     if ((await report.textContent())!.includes('Repair queued')) repairs++;
   }
-  expect(repairs).toBe(2);
+  expect(repairs).toBeGreaterThanOrEqual(2);
+  expect(repairs).toBeLessThanOrEqual(4);
+  await expect(page.locator('#packet-history li')).toHaveCount(8 + repairs);
   await expect(queue).toHaveText('0 packets queued');
   for (const copy of await replicas.all()) await expect(copy).toHaveValue('written while paused');
   await expect(page.locator('#status')).toContainText('Converged');
@@ -357,4 +360,24 @@ test('resume leaves the repair exercise and starts the live network', async ({ p
   }
   await page.locator('#replicas textarea').first().fill('Live again');
   await expect(page.locator('#replicas textarea').last()).toHaveValue('Live again');
+});
+
+test('a late repair arrives after Carol has already filled the gap', async ({ page }) => {
+  await page.goto('/?lab=race');
+  const next = page.locator('#next-packet');
+  await next.click();
+  await next.click();
+  await page.locator('#heal').click();
+  await page.locator('#send-counters').click();
+  for (let i = 0; i < 9; i++) await next.click();
+  await expect(page.locator('#packet-note')).toContainText('Already applied. No duplicate text. All three copies agree.');
+  await page.locator('#packet-history summary').click();
+  const rows = page.locator('#packet-history li');
+  await expect(rows).toHaveCount(11);
+  await expect(rows.nth(9)).toContainText('#11 · Carol → Bob · 8 operations. Text updated.');
+  await expect(rows.last()).toContainText('#9 · Alice → Bob');
+  await expect(page.locator('#replicas textarea').nth(1)).toHaveValue('Let’s meet outside at noon.');
+  await page.locator('#reset').click();
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator('#packet-history')).toBeHidden();
 });

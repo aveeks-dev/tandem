@@ -50,3 +50,35 @@ test('stepping a randomly delayed broadcast matches batch ordering and loss', ()
     assert.equal(one.packets.length, 0);
   }
 });
+
+test('a late version report can trigger a second repair for either peer', () => {
+  const totals = new Set<number>();
+  for (let seed = 1; seed <= 500; seed++) {
+    const net = new Network(['alice', 'bob', 'carol'], seed, { minLatency: 175, maxLatency: 700 });
+    const alice = net.doc('alice');
+    const initial = alice.insert(0, 'Let’s meet at noon.');
+    for (const peer of ['bob', 'carol']) net.doc(peer).receive(initial);
+    net.isolate('alice', true);
+    net.broadcast('alice', alice.insert(11, 'outside '));
+    assert.equal(net.stepPacket()?.outcome, 'cut');
+    assert.equal(net.stepPacket()?.outcome, 'cut');
+    net.healAll();
+    net.antiEntropy();
+    let replies = 0, updates = 0;
+    while (net.packets.length) {
+      const { packet, changes } = net.stepPacket()!;
+      if (packet.msg.kind === 'ops') replies++;
+      if (changes.length) updates++;
+    }
+    totals.add(replies);
+    if (seed === 1) assert.equal(replies, 2);
+    if (seed === 22) assert.equal(replies, 3);
+    assert.equal(updates, 2);
+    assert.ok(net.converged());
+    for (const doc of net.docs.values()) {
+      assert.equal(doc.text(), 'Let’s meet outside at noon.');
+      assert.equal(doc.appliedCount, initial.length + 8);
+    }
+  }
+  assert.deepEqual([...totals].sort(), [2, 3, 4]);
+});

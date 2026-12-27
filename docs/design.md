@@ -19,7 +19,11 @@ Consecutive operations by the same author and of the same kind form one step. Ea
 
 [Start with Alice offline](https://tandem-seven-gilt.vercel.app/?lab=repair). Select **Next packet** twice. Both copies of her edit hit cut links. **Heal links** restores connectivity. **Send counters** queues six version reports. Bob and Carol each report a gap to Alice, who sends each a repair. Keep stepping until all three copies agree.
 
-The example disables random drops and duplicates. Arrival order still varies with latency. Each step processes one packet in deadline order, using send order to break ties. It advances network time without running robots, scheduled gossip or scenario timers. Pausing still allows local edits, link changes and explicit counter exchanges. The simulator stops requesting frames behind dialogs and in hidden tabs. Live tab synchronization runs independently.
+[Run the same edit with a late reply](https://tandem-seven-gilt.vercel.app/?lab=race). Use the same controls and open **Manual deliveries**. Carol receives Alice’s edit before Bob’s old counter reaches her. She sends Bob a repair (#11) that beats Alice’s earlier reply (#9). Bob already has those eight operations when #9 arrives. His text stays unchanged.
+
+Both links disable random drops and duplicates and select reproducible latency sequences (seeds 1 and 22). In the ordinary simulator, a fresh seed changes the delivery order. With only Alice’s edit missing, the six reports can generate two, three or four replies, but only two peers change. The log retains the last 24 manual steps, with send numbers and simulated arrival times. Reset clears it.
+
+Each step processes one packet in deadline order, using send order to break ties. It advances network time without running robots, scheduled gossip or scenario timers. Pausing still allows local edits, link changes and explicit counter exchanges. The simulator stops requesting frames behind dialogs and in hidden tabs. Live tab synchronization runs independently.
 
 ## Follow a character
 
