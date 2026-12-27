@@ -343,3 +343,18 @@ test('the repair link starts with exactly two blocked copies of one edit', async
   await expect(page.locator('#packet-note')).toContainText('All three copies agree.');
   await expect(copies.last()).toHaveValue('Let’s meet outside at noon.');
 });
+
+test('resume leaves the repair exercise and starts the live network', async ({ page }) => {
+  await page.goto('/?lab=repair');
+  await page.locator('[data-scenario="sameSpot"]').click();
+  const resume = page.getByRole('button', { name: 'Resume live demo' });
+  await expect(resume).toBeVisible({ timeout: 30000 });
+  await resume.click();
+  await expect(page.locator('#pause')).toHaveText('Pause');
+  await expect(page.locator('#packet-tools')).toBeHidden();
+  for (const copy of await page.locator('#replicas textarea').all()) {
+    await expect(copy).toHaveValue('Three replicas, one document. ');
+  }
+  await page.locator('#replicas textarea').first().fill('Live again');
+  await expect(page.locator('#replicas textarea').last()).toHaveValue('Live again');
+});

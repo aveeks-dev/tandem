@@ -970,18 +970,10 @@ function resumeLive() {
   cancelScenario();
   lastScenario = null;
   setSliders(DEFAULTS);
-  if (new URLSearchParams(location.search).get('lab') === 'repair') {
-  setSliders({ loss: 0, dup: 0 });
-  reset('tandem', { chaos: false, seedText: 'Let’s meet at noon.' });
-  pauseBtn.click();
-  state.net.isolate('alice', true);
-  refreshIsolation();
-  localEdit('alice', 'Let’s meet outside at noon.');
-  packetNote.textContent = 'Alice added “outside” while offline. Choose Next packet twice to see what reaches Bob and Carol.';
-  caption('After both packets are blocked, choose <strong>Heal links</strong>, then <strong>Send counters</strong>. Step through the six reports and two repairs until every copy says “outside”.');
-} else {
+  // The repair link seeds only the initial page load. A visitor can also
+  // pause after a scenario finishes, so resume explicitly in either case.
+  if (state.paused) pauseBtn.click();
   reset('tandem', { chaos: !reducedMotion });
-}
   caption('Live again. Type in any box, or <strong>cut a link</strong> on the map.');
 }
 
