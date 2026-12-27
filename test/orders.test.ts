@@ -22,17 +22,41 @@ for (const [i, scenario] of cases.entries()) {
 
 
 test('every custom edit triple converges across all six orderings', () => {
-  let failures = 0;
+  const outcomes = { orderDependent: 0, agreedButDifferent: 0, matched: 0 };
   for (let a = 0; a <= 10; a++) {
     for (let b = 0; b <= 10; b++) {
       for (let c = 0; c <= 10; c++) {
-        const runs = explore(customCase([a,b,c]));
+        const scenario = customCase([a, b, c]);
+        const runs = explore(scenario);
         assert.equal(new Set(runs.map(r => r.result.stable)).size, 1);
-        if (new Set(runs.map(r => r.result.naive)).size > 1) failures++;
+        const { stable, naive } = runs[0].result;
+        // Independently apply all edits to the original five slots. Tied
+        // inserts may use either order, but must stay in their original gap.
+        const slots = Array.from(scenario.initial);
+        const insertions = new Map<number, string[]>();
+        for (const edit of scenario.edits) {
+          if ('remove' in edit) slots[edit.at] = '';
+          else {
+            const group = insertions.get(edit.at) ?? [];
+            group.push(edit.insert);
+            insertions.set(edit.at, group);
+          }
+        }
+        let cursor = 0;
+        for (let i = 0; i <= slots.length; i++) {
+          const group = insertions.get(i) ?? [];
+          assert.equal([...stable.slice(cursor, cursor + group.length)].sort().join(''), group.sort().join(''));
+          cursor += group.length;
+          if (slots[i]) assert.equal(stable[cursor++], slots[i]);
+        }
+        assert.equal(cursor, stable.length);
+        if (new Set(runs.map(r => r.result.naive)).size > 1) outcomes.orderDependent++;
+        else if (stable !== naive) outcomes.agreedButDifferent++;
+        else outcomes.matched++;
       }
     }
   }
-  assert.equal(failures, 1311);
+  assert.deepEqual(outcomes, { orderDependent: 1311, agreedButDifferent: 16, matched: 4 });
 });
 
 test('order links accept known examples, bounded steps and complete edit triples', () => {
