@@ -103,3 +103,16 @@ console.log(`  remote replay           ${fmt(remoteMs)} ms  (${fmt((local.ops.le
 console.log(`  2-way concurrent merge  ${fmt(mergeMs)} ms  (${fmt(opsA.length + opsB.length)} ops, result ${fmt(a.length)} chars)`);
 console.log(`  history as JSON         ${(bytes / 1e6).toFixed(1)} MB, ${(bytes / local.ops.length).toFixed(0)} B/op`);
 console.log(`  history encoded         ${(packed.length / 1e6).toFixed(2)} MB, ${(packed.length / local.ops.length).toFixed(2)} B/op (${(bytes / packed.length).toFixed(0)}x smaller; encode ${fmt(encMs)} ms, decode ${fmt(decMs)} ms)`);
+
+// Repeat a small repair against a long history. Validate every returned range.
+const gap = Math.min(8, N);
+const requests = 1000;
+const [, repairMs] = time(() => {
+  for (let i = 0; i < requests; i++) {
+    const ops = local.doc.opsSince({ author: N - gap });
+    if (ops.length !== gap || ops[0] !== local.ops[N - gap] || ops.at(-1) !== local.ops.at(-1)) {
+      throw new Error('incorrect repair range');
+    }
+  }
+});
+console.log(`  ${fmt(requests)} repairs of ${gap} ops  ${repairMs.toFixed(2)} ms total`);

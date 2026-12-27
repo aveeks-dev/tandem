@@ -17,6 +17,14 @@ The original run used a 1,000,000-edit synthetic trace on Node 24. Reproduce the
 
 The tests include a fuzz test that runs 2,000 random networks with up to 40% packet loss, duplicate packets, reordering and partitions, and checks that every replica ends up identical.
 
+## Catching up after an outage
+
+Each author’s counters form a contiguous prefix. [Doc.opsSince](../src/core/doc.ts) indexes the apply log by author and counter. If a peer has applied 252 operations from an author, the first missing log offset is at array index 252. This same index also checks retransmitted operations for conflicting payloads.
+
+For a contiguous gap, Tandem copies just the missing slice. For a dense mix of authors it scans between the first and last missing offsets, bounded to four times the missing count. For scattered gaps it collects only missing offsets and sorts them into apply order. This preserves dependencies across authors, including deletions that refer to another author’s insertion.
+
+With A authors and K missing operations, a contiguous or dense repair costs O(A + K). The sparse case costs at most O(A + K log K). The [benchmark](../bench/bench.ts) includes 1,000 requests for the last eight operations of a single-author trace. [Tests](../test/doc.test.ts) compare indexed results to filtering the full log across 503 version vectors.
+
 ## Two browser tabs
 
 The [tab experiment](../src/ui/room.ts) uses the same document engine as the simulation. Each new tab generates its own author ID. Both start from identical operations for a sample sentence. The second tab gets a room identifier in its URL fragment. Text stays in memory.

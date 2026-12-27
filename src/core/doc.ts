@@ -90,7 +90,7 @@ export class Doc {
   private readonly log: Op[] = [];
   // Contiguous per-author counters let us look up the original operation in
   // constant time, including deletes which have no node in the text tree.
-  private readonly byAuthor = new Map<ReplicaId, Op[]>();
+  private readonly byAuthor = new Map<ReplicaId, number[]>();
   /**
    * Remote ops that arrived before something they depend on, filed under the
    * one thing they are waiting for, so applying an op wakes only its
@@ -236,7 +236,8 @@ export class Doc {
     const batch = run ? null : new Map<string, Op>();
     for (const op of ops) {
       const key = batch || this.pending.size ? idKey(op.id) : '';
-      const known = this.byAuthor.get(op.id.r)?.[op.id.c - 1] ?? this.pending.get(key) ?? batch?.get(key);
+      const offset = this.byAuthor.get(op.id.r)?.[op.id.c - 1];
+      const known = offset === undefined ? this.pending.get(key) ?? batch?.get(key) : this.log[offset];
       if (known) {
         if (!samePayload(known, op)) throw new ReplicaIdConflict(op.id.r);
         continue;
@@ -280,13 +281,40 @@ export class Doc {
     }
   }
 
-  /** Every op this replica has that a peer with version `theirs` lacks. */
+  /** Missing operations in original apply order, including cross-author dependencies. */
   opsSince(theirs: VersionVector): Op[] {
-    const out: Op[] = [];
-    for (const op of this.log) {
-      if (!Object.hasOwn(theirs, op.id.r) || op.id.c > theirs[op.id.r]) out.push(op);
+    // Author counters start at 1. A peer at counter n needs offsets[n..].
+    const runs: { offsets: number[]; start: number }[] = [];
+    let count = 0, first = this.log.length, last = -1;
+    for (const [id, offsets] of this.byAuthor) {
+      const start = Object.hasOwn(theirs, id) ? theirs[id] : 0;
+      if (!Number.isSafeInteger(start) || start < 0) throw new RangeError('Invalid version counter');
+      if (start >= offsets.length) continue;
+      runs.push({ offsets, start });
+      count += offsets.length - start;
+      first = Math.min(first, offsets[start]);
+      last = Math.max(last, offsets[offsets.length - 1]);
     }
-    return out;
+    if (!count) return [];
+    const span = last - first + 1;
+    if (count === span) return this.log.slice(first, last + 1);
+
+    // For dense gaps a bounded scan avoids allocating and sorting an index.
+    if (span <= 4 * count) {
+      const out: Op[] = [];
+      for (let i = first; i <= last; i++) {
+        const op = this.log[i];
+        if (!Object.hasOwn(theirs, op.id.r) || op.id.c > theirs[op.id.r]) out.push(op);
+      }
+      return out;
+    }
+
+    const positions: number[] = [];
+    for (const { offsets, start } of runs) {
+      for (let i = start; i < offsets.length; i++) positions.push(offsets[i]);
+    }
+    if (runs.length > 1) positions.sort((a, b) => a - b);
+    return positions.map(i => this.log[i]);
   }
 
   // ---------------------------------------------------------------- internals
@@ -303,7 +331,7 @@ export class Doc {
   private record(op: Op) {
     let history = this.byAuthor.get(op.id.r);
     if (!history) this.byAuthor.set(op.id.r, history = []);
-    history.push(op);
+    history.push(this.log.length);
     this.vv[op.id.r] = op.id.c;
     this.log.push(op);
   }

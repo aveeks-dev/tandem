@@ -280,3 +280,49 @@ test('malformed ops from the wire are rejected', () => {
   ];
   for (const op of bad) assert.throws(() => d.receive([op as Op]), TypeError);
 });
+
+test('indexed catch-up matches an apply-order scan across interleaved authors and deletes', () => {
+  const rng = new Rng(891);
+  const writers = ['a', 'b', 'constructor', '__proto__'].map(id => new Doc(id));
+  const receiver = new Doc('receiver');
+  const log: Op[] = [];
+  for (let i = 0; i < 300; i++) {
+    const writer = rng.pick(writers);
+    const ops = randomEdit(writer, rng);
+    log.push(...ops);
+    receiver.receive(ops);
+    for (const peer of writers) if (peer !== writer) peer.receive(ops);
+  }
+  const head = receiver.version();
+  const versions = [{}, head, { ...head, a: head.a + 100 }];
+  for (let i = 0; i < 500; i++) {
+    const vector: Record<string, number> = Object.create(null);
+    for (const [id, n] of Object.entries(head)) {
+      if (i % 2) vector[id] = Math.max(0, n - rng.int(0, 5));
+      else if (rng.chance(.8)) vector[id] = rng.int(0, n);
+    }
+    versions.push(vector);
+  }
+  for (const v of versions) {
+    const expected = log.filter(({ id }) => !Object.hasOwn(v, id.r) || id.c > (v as Record<string, number>)[id.r]);
+    assert.deepEqual(receiver.opsSince(v), expected);
+  }
+});
+
+test('two isolated gaps stay in dependency order across thousands of unrelated edits', () => {
+  const a = new Doc('A'), b = new Doc('B'), c = new Doc('C');
+  const peer = new Doc('peer');
+  const first = a.insert(0, 'x');
+  b.receive(first);
+  const middle = c.insert(0, 'm'.repeat(4000));
+  a.receive(middle);
+  peer.receive(middle);
+  const last = b.delete(0, 1);
+  a.receive(last);
+  const missing = a.opsSince(peer.version());
+  assert.deepEqual(missing, [...first, ...last]);
+  peer.receive(missing);
+  assert.equal(peer.pendingCount, 0);
+  assert.equal(peer.text(), a.text());
+  assert.throws(() => a.opsSince({ A: -1 }), RangeError);
+});
