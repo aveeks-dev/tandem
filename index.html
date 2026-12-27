@@ -90,7 +90,10 @@
         <div class="panel stats-panel">
           <h2>Wire &amp; replicas</h2>
           <dl id="netStats" class="kv"></dl>
-          <table id="replicaStats" class="tbl"></table>
+          <p class="hint" id="applied-note">Applied counts compare each replica’s edits with all edits created. Held edits are waiting for dependencies.</p>
+          <div class="stats-scroll" tabindex="0" role="region" aria-label="Replica statistics">
+            <table id="replicaStats" class="tbl" aria-describedby="applied-note"></table>
+          </div>
         </div>
       </section>
 

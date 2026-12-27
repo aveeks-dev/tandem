@@ -2,7 +2,8 @@
 import { setupOrders } from "./orders.ts";
 import './style.css';
 import { deletionSpan, splitsPair, textEdit } from './text-edit.ts';
-import { Doc, type Change, type TreeSnapshot, type VersionVector } from '../core/doc.ts';
+import { Doc, type Change, type TreeSnapshot } from '../core/doc.ts';
+import { agreement } from '../core/agreement.ts';
 import { NaiveDoc } from '../core/naive.ts';
 import { Network, type Delivery, type Packet } from '../core/net.ts';
 import { Rng } from '../core/rng.ts';
@@ -690,49 +691,49 @@ function fnv(s: string) {
   return (h >>> 0).toString(16).padStart(8, '0').slice(0, 6);
 }
 
-const vvKey = (v: VersionVector) =>
-  Object.keys(v)
-    .sort()
-    .map((k) => `${k}:${v[k]}`)
-    .join(',');
-
 function renderStatus() {
   const net = state.net;
-  const texts = IDS.map((id) => net.doc(id).text());
+  const { texts, applied, total, held, phase, distinct, gaps, skipped } = agreement(IDS.map(id => net.doc(id)));
   const hashes = texts.map(fnv);
-  const same = texts.every((t) => t === texts[0]);
-  const versions = IDS.map((id) => vvKey(net.doc(id).version()));
-  const sameVersion = versions.every((v) => v === versions[0]);
-  const held = IDS.reduce((n, id) => n + net.doc(id).pendingCount, 0);
   const inFlight = net.packets.filter((p) => p.msg.kind === 'ops').length;
   const cuts = LINKS.filter(([a, b]) => net.isCut(IDS[a], IDS[b])).length;
   const el = $('#status');
   let cls = 'sync';
   let html = '';
-  if (same && sameVersion && held === 0) {
+  if (phase === 'skipped') {
+    cls = 'bad';
+    html = `Skipped edits · ${gaps} gap${gaps === 1 ? '' : 's'} in replica histories`;
+  } else if (phase === 'agreed') {
     cls = 'good';
     html = `Converged · all 3 replicas agree <span class="hash">#${hashes[0]}</span>`;
-  } else if (state.algo === 'naive' && sameVersion && !same) {
+  } else if (phase === 'diverged') {
     cls = 'bad';
-    html = `Diverged · every edit arrived, yet ${new Set(hashes).size} different documents`;
+    html = `Diverged · all edits applied, yet ${distinct} different documents`;
   } else {
     html = `Syncing · ${inFlight} edit packet${inFlight === 1 ? '' : 's'} in flight${cuts ? ` · ${cuts} link${cuts === 1 ? '' : 's'} cut` : ''}${held ? ` · ${held} held` : ''}`;
   }
-  if (!el.classList.contains(cls)) {
-    $('#statusSr').textContent = cls === 'good' ? 'All three replicas agree.' : cls === 'bad' ? 'Replicas have diverged.' : 'Replicas are syncing.';
+  const report = document.querySelector('#run-result');
+  const message = phase === 'agreed' ? 'All replicas applied every edit and agree.'
+    : phase === 'skipped' ? 'A later edit arrived first. The index algorithm now treats missing earlier edits as duplicates.'
+    : phase === 'diverged' ? 'All edits were applied, but the replicas disagree.'
+    : cuts ? 'Still syncing. Heal links to restore direct connections.'
+    : !state.gossip ? 'Still syncing. Enable gossip repair to request missing edits.'
+    : 'Still syncing. Gossip repair is enabled.';
+  if (report && report.textContent !== message) report.textContent = message;
+  if (el.dataset.phase !== phase) {
+    el.dataset.phase = phase;
+    $('#statusSr').textContent = message;
   }
   el.className = `status ${cls}`;
   el.innerHTML = `<span class="pip"></span><span>${html}</span>`;
 
-  // Per-replica footers: hash, green when it matches the majority.
-  const counts = new Map<string, number>();
-  hashes.forEach((h) => counts.set(h, (counts.get(h) ?? 0) + 1));
+  // Hashes are display labels only. Compare the actual documents.
   IDS.forEach((id, i) => {
     const doc = net.doc(id);
-    const agree = (counts.get(hashes[i]) ?? 0) === IDS.length;
+    const agree = distinct === 1;
     views[id].meta.textContent = `${doc.length} chars`;
     views[id].foot.innerHTML = `<span>hash <span class="h" style="color:${agree ? 'var(--good)' : 'var(--warn)'}">#${hashes[i]} ${agree ? '✓' : '≠'}</span></span><span>${
-      doc instanceof Doc ? `${doc.stats.tombstones} tombstones · ${doc.pendingCount} held` : 'plain string'
+      doc instanceof Doc ? `${doc.stats.tombstones} tombstones · ${doc.pendingCount} held` : `${skipped[i]} skipped`
     }</span>`;
     views[id].root.classList.toggle('pulse', performance.now() < views[id].pulseUntil);
   });
@@ -755,9 +756,9 @@ function renderStatus() {
   const rows = IDS.map((id, i) => {
     const doc = net.doc(id);
     const s = doc instanceof Doc ? doc.stats : null;
-    return `<tr><td style="color:${COLOR[id]}">${PEOPLE[i].name}</td><td>${doc.length}</td><td>${s ? s.nodes : '—'}</td><td>${s ? s.tombstones : '—'}</td><td>${s ? s.ops : '—'}</td><td>${s ? s.pending : '—'}</td></tr>`;
+    return `<tr><td style="color:${COLOR[id]}">${PEOPLE[i].name}</td><td>${doc.length}</td><td>${s ? s.nodes : '—'}</td><td>${s ? s.tombstones : '—'}</td><td>${applied[i]}/${total}</td><td>${s ? s.pending : '—'}</td></tr>`;
   }).join('');
-  $('#replicaStats').innerHTML = `<tr><th>replica</th><th>chars</th><th>nodes</th><th>tomb.</th><th>ops</th><th>held</th></tr>${rows}`;
+  $('#replicaStats').innerHTML = `<tr><th>replica</th><th>chars</th><th>nodes</th><th>tomb.</th><th>applied</th><th>held</th></tr>${rows}`;
 }
 
 // ------------------------------------------------------------------ simulation
@@ -825,16 +826,16 @@ function resumeLive() {
   cancelScenario();
   lastScenario = null;
   setSliders(DEFAULTS);
-  reset('tandem', { chaos: true });
-  caption('Live again: three replicas, robot typists, a slightly lossy network. Type in any box, or <strong>cut a link</strong> on the map.');
+  reset('tandem', { chaos: !reducedMotion });
+  caption('Live again. Type in any box, or <strong>cut a link</strong> on the map.');
 }
 
 /** Final caption of a scenario, with one-click follow-ups. */
-function finish(html: string, name: string, algo: Algo) {
+function finish(name: string, algo: Algo) {
   const other: Algo = algo === 'tandem' ? 'naive' : 'tandem';
   const label = other === 'tandem' ? 'Tandem CRDT' : 'Naive indices';
   caption(
-    `${html} <br><button type="button" data-replay="${name}" data-algo="${other}">Replay with ${label}</button><button type="button" data-resume>Resume live demo</button>`,
+    `<strong id="run-result"></strong><br><button type="button" data-replay="${name}" data-algo="${other}">Replay with ${label}</button><button type="button" data-resume>Resume live demo</button>`,
   );
 }
 
@@ -877,13 +878,7 @@ const scenarios: Record<string, Scenario> = {
       );
       caption('Their edits cross on the wire. Watch the boxes as the packets land…');
       await wait(3500, token);
-      finish(
-        algo === 'tandem'
-          ? 'Both phrases arrive <strong>whole</strong>, in the same order on every replica. In the tree below, each phrase is its own row.'
-          : 'With indices, each replica splices the other\'s letters in at stale positions: compare the boxes and the hashes.',
-        'sameSpot',
-        algo,
-      );
+      finish('sameSpot', algo);
     },
   },
   splitBrain: {
@@ -900,9 +895,9 @@ const scenarios: Record<string, Scenario> = {
       state.net.healAll();
       refreshIsolation();
       setChaos(false);
-      caption('Carol reconnects. Her offline edits and everything she missed flow through, and gossip fills any gaps…');
+      caption('Carol reconnects. Watch for missing edits as the replicas exchange updates.');
       await wait(4500, token);
-      finish(algo === 'tandem' ? '…and all three replicas converge, with nobody\'s work lost.' : '…but with indices, the replicas end up with different documents.', 'splitBrain', algo);
+      finish('splitBrain', algo);
     },
   },
   storm: {
@@ -910,12 +905,12 @@ const scenarios: Record<string, Scenario> = {
     async run(token, algo) {
       setSliders({ latency: 1800, loss: 0.4, dup: 0.3 });
       reset(algo, { chaos: true });
-      caption('<strong>40% of packets are lost and 30% arrive twice</strong>, with up to 1.8 s of latency, out of order. Ops that arrive before what they depend on are <strong>held</strong> (see the labels under each replica).');
+      caption('<strong>40% loss and 30% duplication settings</strong>, with up to 1.8 s of latency, out of order. Ops that arrive before what they depend on are <strong>held</strong> (see the labels under each replica).');
       await wait(9000, token);
       setChaos(false);
-      caption('The typists stop. Gossip keeps swapping version vectors and resending what was lost…');
+      caption('The typists stop. Watch the applied counts below as packets arrive.');
       await wait(9000, token);
-      finish(algo === 'tandem' ? 'Converged. Loss and duplication only slow Tandem down; they never corrupt the document.' : 'Indices plus a lossy network: the replicas never agree.', 'storm', algo);
+      finish('storm', algo);
     },
   },
   naive: {
@@ -925,20 +920,14 @@ const scenarios: Record<string, Scenario> = {
       reset(algo, { chaos: true });
       caption(
         algo === 'naive'
-          ? 'Same network, but every edit is now sent as <strong>“insert this at index i”</strong>. No loss and no duplicates: every message arrives exactly once.'
+          ? 'Same network, but every edit is now sent as <strong>“insert this at index i”</strong>. Network loss and duplication are both set to zero. Watch what happens when edits arrive out of order.'
           : 'The same busy, lossless network, now running the Tandem CRDT.',
       );
       await wait(6000, token);
       setChaos(false);
-      caption('The typists stop and every message is delivered…');
+      caption('The typists stop. Compare the text as the remaining packets arrive…');
       await wait(2500, token);
-      finish(
-        algo === 'naive'
-          ? '…yet the replicas <strong>disagree for good</strong> (compare the hashes). By the time an edit arrives, its index points somewhere else.'
-          : '…and every replica holds the same text, because edits name characters, not positions.',
-        'naive',
-        algo,
-      );
+      finish('naive', algo);
     },
   },
 };
@@ -957,7 +946,11 @@ function runScenario(name: string, algo?: Algo) {
     .run(token, algo ?? scenario.algo ?? state.algo)
     .catch(() => {})
     .finally(() => {
-      if (token === scenarioToken) btn?.classList.remove('on');
+      if (token === scenarioToken) {
+        btn?.classList.remove('on');
+        btn?.setAttribute('aria-pressed', 'false');
+        renderStatus();
+      }
     });
 }
 

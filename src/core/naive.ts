@@ -30,6 +30,10 @@ export class NaiveDoc {
     return this.value.length;
   }
 
+  get appliedCount() {
+    return this.log.length;
+  }
+
   get pendingCount() {
     return 0;
   }
@@ -61,8 +65,8 @@ export class NaiveDoc {
   receive(ops: readonly NaiveOp[]): Change[] {
     const changes: Change[] = [];
     for (const op of ops) {
-      // Even with exactly-once delivery this is wrong; we dedupe so the only
-      // bug on display is the index problem itself.
+      // This high-water mark also discards unseen earlier edits if a later
+      // operation arrives first. The simulator counts these gaps separately.
       if (op.id.c <= (this.vv[op.id.r] ?? 0)) continue;
       const c = this.apply(op);
       if (c) changes.push(c);

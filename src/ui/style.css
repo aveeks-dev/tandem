@@ -757,3 +757,10 @@ h2 {
   .editor textarea, .editor .backdrop { font-size: 16px; }
   .replica header button { min-height: 38px; }
 }
+
+.stats-scroll { container-type: inline-size; overflow-x: auto; }
+.stats-scroll:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+@container (max-width: 340px) {
+  #replicaStats { font-size: 11px; }
+  #replicaStats :is(td,th) { padding: 6px 2px; }
+}

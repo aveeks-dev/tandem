@@ -141,6 +141,10 @@ export class Doc {
     return this.nodes.size - 1;
   }
 
+  get appliedCount() {
+    return this.log.length;
+  }
+
   get pendingCount(): number {
     return this.pendingKeys.size;
   }
