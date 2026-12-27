@@ -52,6 +52,8 @@ npm run bench
 
 ## Limitations
 
+- The editor uses UTF-16 offsets to match browser textareas. It keeps surrogate pairs together when diffing edits, but a multi-code-point grapheme can still span several operations. During IME composition the simulation clock pauses until the draft is committed or canceled.
+
 - Deleted characters are kept forever (no garbage collection).
 - Replica ids have to be unique. If two copies use the same id it throws an error, so a new session should use `newReplicaId()`.
 - In a few edge cases a remote insert walks a long chain of characters, so that step isn't O(log n).

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { setupOrders } from "./orders.ts";
 import './style.css';
+import { deletionSpan, splitsPair, textEdit } from './text-edit.ts';
 import { Doc, type Change, type TreeSnapshot, type VersionVector } from '../core/doc.ts';
 import { NaiveDoc } from '../core/naive.ts';
 import { Network, type Delivery, type Packet } from '../core/net.ts';
@@ -173,6 +174,9 @@ interface View {
   pulseUntil: number;
 }
 const views: Record<string, View> = {};
+// Give the native input method temporary ownership of the textarea. The
+// simulator clock stops while a draft is open, independently of manual pause.
+let composing: string | null = null;
 
 function buildEditors() {
   const host = $('#replicas');
@@ -195,7 +199,21 @@ function buildEditors() {
       iso: root.querySelector('.iso')!,
       pulseUntil: 0,
     };
-    view.ta.addEventListener('input', () => localEdit(p.id, view.ta.value));
+    view.ta.addEventListener('compositionstart', () => {
+      composing = p.id;
+      root.classList.add('composing');
+    });
+    const finishComposition = () => {
+      if (composing !== p.id) return;
+      composing = null;
+      root.classList.remove('composing');
+      localEdit(p.id, view.ta.value);
+    };
+    view.ta.addEventListener('compositionend', finishComposition);
+    view.ta.addEventListener('blur', finishComposition);
+    view.ta.addEventListener('input', () => {
+      if (composing !== p.id) localEdit(p.id, view.ta.value);
+    });
     view.ta.addEventListener('scroll', () => (view.back.scrollTop = view.ta.scrollTop));
     view.iso.addEventListener('click', () => {
       state.net.isolate(p.id, !isIsolated(p.id));
@@ -210,13 +228,12 @@ function localEdit(id: string, next: string) {
   const doc = state.net.doc(id);
   const prev = doc.text();
   if (prev === next) return;
-  let p = 0;
-  const max = Math.min(prev.length, next.length);
-  while (p < max && prev[p] === next[p]) p++;
-  let s = 0;
-  while (s < max - p && prev[prev.length - 1 - s] === next[next.length - 1 - s]) s++;
-  const removed = prev.length - p - s;
-  const added = next.slice(p, next.length - s);
+  const { start: p, removed, added } = textEdit(prev, next);
+  const bot = bots[id];
+  if (bot) {
+    if (removed) bot.cursor = transform(bot.cursor, { kind: 'delete', index: p, length: removed, by: id });
+    if (added) bot.cursor = transform(bot.cursor, { kind: 'insert', index: p, text: added, by: id });
+  }
   const ops: { id: { r: string; c: number } }[] = [];
   if (removed > 0) ops.push(...doc.delete(p, removed));
   if (added) ops.push(...doc.insert(p, added));
@@ -255,6 +272,7 @@ function markDirty(id: string) {
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function renderEditor(id: string) {
+  if (composing === id) return;
   const view = views[id];
   const doc = state.net.doc(id);
   const text = doc.text();
@@ -280,6 +298,7 @@ function refreshIsolation() {
   for (const id of IDS) {
     const off = isIsolated(id);
     views[id].iso.textContent = off ? 'Reconnect' : 'Go offline';
+    views[id].iso.setAttribute('aria-label', views[id].iso.textContent + ' · ' + PEOPLE[IDS.indexOf(id)].name);
     views[id].iso.classList.toggle('on', off);
     views[id].root.classList.toggle('isolated', off);
   }
@@ -303,7 +322,7 @@ function botType(id: string, text: string) {
 
 function botDelete(id: string, at: number, len: number) {
   const doc = state.net.doc(id);
-  len = Math.min(len, doc.length - at);
+  ({ start: at, length: len } = deletionSpan(doc.text(), at, len));
   if (len <= 0) return;
   const ops = doc.delete(at, len);
   const bot = bots[id];
@@ -321,6 +340,7 @@ function botStep(id: string, dt: number) {
   const doc = state.net.doc(id);
   const text = doc.text();
   bot.cursor = Math.min(bot.cursor, text.length);
+  if (splitsPair(text, bot.cursor)) bot.cursor++;
   const roll = rng.next();
   if (text.length > MAX_DOC && roll < 0.3) {
     // Keep documents short enough to read: cut a phrase somewhere.
@@ -591,7 +611,11 @@ treeWho.addEventListener('click', (e) => {
 const TREE_LIMIT = 600;
 
 function renderTree() {
-  treeWho.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.who === state.treeWho));
+  treeWho.querySelectorAll('button').forEach((b) => {
+    const selected = b.dataset.who === state.treeWho;
+    b.classList.toggle('on', selected);
+    b.setAttribute('aria-pressed', String(selected));
+  });
   const doc = state.net.doc(state.treeWho);
   if (!(doc instanceof Doc)) {
     treeSvg.setAttribute('width', '560');
@@ -964,7 +988,7 @@ function simulate(dt: number, now: number) {
 function frame(now: number) {
   const realDt = Math.min(1000, now - last);
   last = now;
-  if (!state.paused) simulate(realDt * state.speed, now);
+  if (!state.paused && composing === null) simulate(realDt * state.speed, now);
   render(now);
   requestAnimationFrame(frame);
 }
@@ -1024,7 +1048,7 @@ if (import.meta.env.DEV) {
 
 buildEditors();
 syncOutputs();
-reset('tandem', { chaos: true });
+reset('tandem', { chaos: !reducedMotion });
 resizeCanvas();
 new ResizeObserver(() => {
   resizeCanvas();

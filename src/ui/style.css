@@ -749,3 +749,11 @@ h2 {
 .packet-replay .tbl .different { color: var(--carol); }
 .packet-replay .tbl td small { display: block; font-size: 11px; color: var(--muted); }
 .replay-step input { margin: 0; height: 32px; }
+
+/* Native input methods paint the draft until composition commits. */
+.composing .editor .backdrop { visibility: hidden; }
+.composing .editor textarea { color: var(--fg); }
+@media (max-width: 720px) {
+  .editor textarea, .editor .backdrop { font-size: 16px; }
+  .replica header button { min-height: 38px; }
+}

@@ -86,7 +86,7 @@ export class NaiveDoc {
     const at = Math.min(op.index, this.value.length);
     if (op.t === 'ins') {
       this.value = this.value.slice(0, at) + op.text + this.value.slice(at);
-      this.authorship.splice(at, 0, ...Array.from(op.text, () => op.id.r));
+      this.authorship.splice(at, 0, ...Array.from({ length: op.text.length }, () => op.id.r));
       return { kind: 'insert', index: at, text: op.text, by: op.id.r };
     }
     const len = Math.min(op.length, this.value.length - at);
