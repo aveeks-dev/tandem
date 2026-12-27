@@ -96,3 +96,77 @@ test('counter snapshots are independent of the room and expire individual peers'
   assert.equal(a.copies(16000).length, 1);
   assert.equal(a.status(16000).confirmed, false);
 });
+
+test('a skipped batch is repaired by normal counter exchange and confirmed by a real receipt', () => {
+  const { a,b,wire,flush } = pair();
+  a.toggleLoss(100);
+  a.publish(a.doc.insert(0, 'Hi'));
+  assert.deepEqual(a.recovery(), { phase: 'dropped', first: 1, last: 2 });
+  assert.equal(wire.length, 0);
+  assert.equal(a.sent, 0);
+  assert.equal(a.status(100).unconfirmed, 2);
+  a.publish(a.doc.insert(2, '!'));
+  flush();
+  assert.equal(b.doc.pendingCount, 1);
+  assert.equal(b.doc.text(), 'Let’s meet at noon.');
+  b.pulse();
+  a.receive(wire.shift(), 101);
+  assert.deepEqual(a.recovery(), { phase: 'resent', first: 1, last: 2, seen: 0, batch: 3 });
+  const report = (n: number) => a.receive({
+    kind: 'pulse', from: b.doc.replica, version: { ...b.doc.version(), [a.doc.replica]: n },
+  }, 102);
+  report(99);
+  report(1);
+  assert.equal(a.recovery().phase, 'resent');
+  flush();
+  assert.deepEqual(a.recovery(), { phase: 'confirmed', first: 1, last: 2, seen: 0, batch: 3, peer: b.doc.replica });
+  assert.equal(b.doc.pendingCount, 0);
+  assert.equal(b.received, 3);
+  assert.equal(b.doc.text(), 'Hi!Let’s meet at noon.');
+  assert.equal(a.status(103).confirmed, true);
+});
+
+test('only a local edit consumes an armed loss, and leaving or expiry cancels it', () => {
+  const { a,b,wire,flush } = pair();
+  a.publish(a.doc.insert(0, 'old'));
+  flush();
+  a.toggleLoss(100);
+  a.receive({ kind: 'pulse', from: b.doc.replica, version: { starter: b.doc.version().starter } }, 101);
+  assert.equal(wire.length, 1);
+  assert.equal(a.recovery().phase, 'armed');
+  a.toggleLoss(101);
+  assert.equal(a.recovery().phase, 'idle');
+  flush();
+  b.pulse();
+  flush();
+  a.toggleLoss(102);
+  assert.equal(a.recovery().phase, 'armed');
+  a.status(12000);
+  assert.equal(a.recovery().phase, 'idle');
+  a.toggleLoss(12000);
+  assert.equal(a.recovery().phase, 'idle');
+  b.pulse();
+  flush();
+  a.toggleLoss(100);
+  b.disconnect();
+  flush();
+  assert.equal(a.recovery().phase, 'idle');
+  a.publish(a.doc.insert(0, 'X'));
+  assert.equal(wire.length, 1);
+});
+
+test('a skipped deletion survives disconnect and a lost repair without duplicating work', () => {
+  const { a,b,wire,flush } = pair();
+  a.toggleLoss(100);
+  a.publish(a.doc.delete(0, 6));
+  b.pulse();
+  a.receive(wire.shift(), 101);
+  wire.length = 0;
+  a.disconnect();
+  flush();
+  a.connect();
+  flush();
+  assert.equal(a.recovery().phase, 'confirmed');
+  assert.equal(b.doc.text(), a.doc.text());
+  assert.equal(b.received, 6);
+});

@@ -9,6 +9,8 @@ export function setupRoom() {
   const launch = document.querySelector<HTMLButtonElement>('#open-room')!;
   const link = document.querySelector<HTMLAnchorElement>('#room-link')!;
   const status = document.querySelector('#room-status')!;
+  const drop = document.querySelector<HTMLButtonElement>('#room-drop')!;
+  const recovery = document.querySelector('#room-recovery')!;
   const stats = document.querySelector('#room-stats')!;
   const versions = document.querySelector<HTMLDetailsElement>('#room-versions')!;
   const table = versions.querySelector('table')!;
@@ -70,6 +72,43 @@ export function setupRoom() {
   }
   versions.ontoggle = () => { if (room) renderVersions(Date.now()); };
 
+  function renderRecovery(confirmed: boolean) {
+    const trial = room.recovery();
+    drop.textContent = trial.phase === 'armed' ? 'Cancel test'
+      : trial.phase === 'confirmed' ? 'Skip another edit' : 'Skip next edit';
+    drop.disabled = trial.phase === 'dropped' || trial.phase === 'resent' ||
+      (trial.phase !== 'armed' && !confirmed);
+    let message = '';
+    if (trial.phase === 'idle') {
+      message = confirmed ? 'Ready. Start the test, then type a letter.'
+        : 'Connect two tabs and wait for matching counters.';
+    } else if (trial.phase === 'armed') {
+      message = 'Ready to skip your next edit. Type in this tab.';
+    } else {
+      const range = trial.first === trial.last ? 'operation ' + trial.first
+        : 'operations ' + trial.first + '–' + trial.last;
+      message = 'Skipped ' + range + '. ';
+      if (trial.phase === 'dropped') {
+        message += 'Waiting for another tab to report its counter.';
+      } else {
+        message += 'A tab reported ' + trial.seen + '. Sent ' + trial.batch +
+          (trial.batch === 1 ? ' operation' : ' operations') + ' to repair the gap. ';
+        message += trial.phase === 'confirmed'
+          ? 'Tab ' + trial.peer.slice(-6) + ' confirmed through operation ' + trial.last + '.'
+          : 'Waiting for confirmation.';
+      }
+      if (!channel && trial.phase !== 'confirmed') message += ' Reconnect to continue.';
+    }
+    if (recovery.textContent !== message) recovery.textContent = message;
+    recovery.classList.toggle('confirmed', trial.phase === 'confirmed');
+  }
+
+  drop.onclick = () => {
+    room.toggleLoss(Date.now());
+    render();
+    if (room.recovery().phase === 'armed') editor.focus();
+  };
+
   function render() {
     const now = Date.now();
     const { peers, confirmed, unconfirmed } = room.status(now);
@@ -80,6 +119,7 @@ export function setupRoom() {
     status.classList.toggle('confirmed', confirmed);
     toggle.textContent = channel ? 'Disconnect' : 'Reconnect';
     stats.textContent = `${peers} other tab${peers === 1 ? '' : 's'} · ${unconfirmed} local operation${unconfirmed === 1 ? '' : 's'} unconfirmed · ${room.received} received`;
+    renderRecovery(confirmed);
     renderVersions(now);
   }
 

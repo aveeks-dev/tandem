@@ -47,6 +47,12 @@ The [tab experiment](../src/ui/room.ts) uses the same document engine as the sim
 
 Open **Compare version counters** to see what each tab has applied. Each row identifies an author. Reading across the columns shows whether each tab has caught up with that author. The common starter text is omitted. When an author leaves, their column disappears but their edits still contribute a row. A late joiner can recover those edits from any remaining tab with a complete copy.
 
+### Lose one edit on purpose
+
+Open **Test a lost edit** once two tabs agree. Choose **Skip next edit** and type. The tab applies the input locally but omits its first broadcast. Pasting a word can skip several operations at once. Subsequent typing still travels and may wait for a missing parent.
+
+A real counter report from a peer triggers the usual repair path. The panel records the skipped counter range, the reporting tab’s counter and the size of the first repair batch. That batch can include later edits or other authors’ work. A receipt requires a peer to report at least the last skipped counter after repair. If the repair is lost, another exchange can resend it. No extra copy of the text is kept for the experiment.
+
 The peer count reflects recent messages. Background tabs may be throttled. A local operation is unconfirmed until at least one peer reports its counter or a higher one. This receipt survives a peer leaving, even if that copy is lost. Matching versions assume unique, honest author IDs. This is a same-origin demo with no authentication or durable storage. Use sample text only. Keep at least one connected copy open when refreshing another tab.
 
 ## Rejecting conflicting deliveries

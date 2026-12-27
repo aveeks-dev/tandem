@@ -32,6 +32,12 @@
       <div id="room-editor"></div>
       <div id="room-status" role="status"></div>
       <div id="room-stats"></div>
+      <details id="room-loss">
+        <summary>Test a lost edit</summary>
+        <p>Skip the first broadcast of your next edit. Watch the other tab recover it by reporting its version counters.</p>
+        <button class="ghost" id="room-drop" disabled>Skip next edit</button>
+        <p role="status" id="room-recovery"></p>
+      </details>
       <details id="room-versions">
         <summary>Compare version counters</summary>
         <p>Read across a row to see how many of one author’s operations each tab has applied. Replacing text counts both deletions and insertions.</p>

@@ -243,3 +243,28 @@ test('track a letter across an offline phrase merge and share a precise frame', 
   await expect(page.locator('#replay-step')).toHaveValue('0');
   await expect(page.locator('#replay-character option')).toHaveCount(2);
 });
+
+test('a real peer repairs a skipped edit through a heartbeat and confirms receipt', async ({ page }) => {
+  await page.goto('/#tabs');
+  await page.locator('#room-loss summary').click();
+  const skip = page.locator('#room-drop');
+  const result = page.locator('#room-recovery');
+  await expect(skip).toBeDisabled();
+  const peer = await openPeer(page);
+  await page.bringToFront();
+  await skip.click();
+  await expect(page.locator('#room-text')).toBeFocused();
+  await page.locator('#room-text').press('End');
+  await page.keyboard.type('!');
+  await expect(peer.locator('#room-text')).toHaveValue('Let’s meet at noon.!');
+  await expect(result).toContainText('Skipped operation 1. A tab reported 0. Sent 1 operation');
+  await expect(result).toContainText('confirmed through operation 1.');
+  await expect(page.locator('#room-status')).toHaveText('Version counters match');
+  await page.setViewportSize({ width: 320, height: 700 });
+  expect(await page.locator('#room').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await skip.click();
+  await page.locator('#room-toggle').click();
+  await expect(skip).toBeDisabled();
+  await expect(result).toContainText('Connect two tabs');
+  await peer.close();
+});

@@ -23,9 +23,9 @@
 #room-status.confirmed { color: var(--good); }
 #room-stats, .room-fine { font-size: 12px; line-height: 1.6; }
 .room-fine { border-top: 1px solid var(--line-2); padding-top: 14px; margin: 20px 0 0; }
-#room-versions { margin-top: 10px; font-size: 12px; }
-#room-versions summary { color: var(--bob); cursor: pointer; padding: 12px 0; }
-#room-versions p { margin: 4px 0 10px; line-height: 1.6; }
+#room-loss, #room-versions { margin-top: 10px; font-size: 12px; }
+#room-loss summary, #room-versions summary { color: var(--bob); cursor: pointer; padding: 12px 0; }
+#room-loss p, #room-versions p { margin: 4px 0 10px; line-height: 1.6; }
 .version-scroll { overflow: auto; max-height: 220px; margin-bottom: 12px; }
 #room-versions table { border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
 #room-versions th, #room-versions td {
@@ -36,3 +36,8 @@
 #room-versions th:first-child { left: 0; text-align: left; color: #c0c8d3; }
 #room-versions thead th:first-child { z-index: 2; }
 #room-versions .behind { color: var(--carol); background: #ffc14512; text-decoration: underline; }
+
+#room-loss { border-block: 1px solid var(--line-2); }
+#room-drop:disabled { opacity: .55; cursor: default; }
+#room-loss #room-recovery { margin: 12px 0; color: var(--carol); }
+#room-loss #room-recovery.confirmed { color: var(--good); }

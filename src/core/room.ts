@@ -5,6 +5,13 @@ type Message =
   | { kind: 'edits'; from: string; ops: Op[] }
   | { kind: 'leave'; from: string };
 
+type LossTrial =
+  | { phase: 'idle' }
+  | { phase: 'armed' }
+  | { phase: 'dropped'; first: number; last: number }
+  | { phase: 'resent'; first: number; last: number; seen: number; batch: number }
+  | { phase: 'confirmed'; first: number; last: number; seen: number; batch: number; peer: string };
+
 const tabId = /^tab-[a-f0-9]{12}$/;
 const starter = new Doc('starter').insert(0, 'Let’s meet at noon.');
 
@@ -18,6 +25,20 @@ export class Room {
   sent = 0;
   received = 0;
   private lastShared = 0;
+  private trial: LossTrial = { phase: 'idle' };
+
+  recovery(): Readonly<LossTrial> {
+    return this.trial;
+  }
+
+  toggleLoss(now: number) {
+    if (this.trial.phase === 'armed') {
+      this.trial = { phase: 'idle' };
+    } else if ((this.trial.phase === 'idle' || this.trial.phase === 'confirmed') &&
+               this.online && this.status(now).confirmed) {
+      this.trial = { phase: 'armed' };
+    }
+  }
 
   constructor(id: string, send: (message: Message) => void) {
     if (!tabId.test(id)) throw new TypeError('Invalid tab ID');
@@ -35,6 +56,7 @@ export class Room {
     if (this.online) this.send({ kind: 'leave', from: this.doc.replica });
     this.online = false;
     this.peers.clear();
+    if (this.trial.phase === 'armed') this.trial = { phase: 'idle' };
   }
 
   pulse() {
@@ -43,6 +65,17 @@ export class Room {
 
   publish(ops: Op[]) {
     if (!this.online || !ops.length) return;
+    // Skip exactly one local input batch. A repair bypasses this hook,
+    // including when a third tab asks for older operations while armed.
+    if (this.trial.phase === 'armed') {
+      const first = ops[0].id.c;
+      this.trial = { phase: 'dropped', first, last: ops[ops.length - 1].id.c };
+      return;
+    }
+    this.broadcast(ops);
+  }
+
+  private broadcast(ops: Op[]) {
     this.send({ kind: 'edits', from: this.doc.replica, ops });
     this.sent += ops.length;
   }
@@ -53,6 +86,7 @@ export class Room {
         !tabId.test(message.from) || message.from === this.doc.replica) return [];
     if (message.kind === 'leave') {
       this.peers.delete(message.from);
+      this.expire(now);
     } else if (message.kind === 'hello' || message.kind === 'pulse') {
       const v = message.version;
       if (!v || typeof v !== 'object' || Array.isArray(v) ||
@@ -64,9 +98,17 @@ export class Room {
       // reports must never erase a receipt or acknowledge future operations.
       const seen = v[this.doc.replica] ?? 0;
       if (seen <= own) this.lastShared = Math.max(this.lastShared, seen);
+      const trial = this.trial;
+      if (trial.phase === 'resent' && seen >= trial.last && seen <= own) {
+        this.trial = { ...trial, phase: 'confirmed', peer: message.from };
+      }
       // Idle heartbeats scale with the number of authors, not the edit log.
       if (Object.keys(version).some(id => version[id] > (v[id] ?? 0))) {
-        this.publish(this.doc.opsSince(v));
+        const ops = this.doc.opsSince(v);
+        this.broadcast(ops);
+        if (trial.phase === 'dropped' && seen < trial.last) {
+          this.trial = { ...trial, phase: 'resent', seen, batch: ops.length };
+        }
       }
       if (message.kind === 'hello') this.pulse();
     } else if (message.kind === 'edits' && Array.isArray(message.ops)) {
@@ -91,6 +133,7 @@ export class Room {
 
   private expire(now: number) {
     for (const [id, peer] of this.peers) if (now - peer.at > 10000) this.peers.delete(id);
+    if (!this.peers.size && this.trial.phase === 'armed') this.trial = { phase: 'idle' };
   }
 
   status(now: number) {
