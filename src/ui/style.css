@@ -764,3 +764,26 @@ h2 {
   #replicaStats { font-size: 11px; }
   #replicaStats :is(td,th) { padding: 6px 2px; }
 }
+
+.tree-scroll:focus-visible { outline: 2px solid var(--bob); outline-offset: 3px; }
+#tree [data-index] { cursor: pointer; }
+#tree .tracked circle, #tree [data-index]:hover circle {
+  stroke: white;
+  stroke-opacity: 1;
+  stroke-width: 2;
+}
+#tree .tracked text { fill: white; text-decoration: underline; }
+.track-controls, #track-copies { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.track-controls button { min-width: 44px; min-height: 44px; }
+.track-controls button:disabled { opacity: .45; cursor: default; }
+#track-id { flex: 1; text-align: center; font-size: 12px; overflow-wrap: anywhere; }
+#track-copies > div {
+  flex: 1;
+  background: var(--bg);
+  padding: 9px 4px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: #adb5c2;
+  text-align: center;
+}
+#track-copies strong { display: block; color: var(--fg); }

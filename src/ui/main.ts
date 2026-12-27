@@ -605,6 +605,76 @@ treeWho.addEventListener('click', (e) => {
 });
 
 const TREE_LIMIT = 600;
+let tracked = '';
+let displayed: string[] = [];
+const tracker = $('#tracker');
+const scroller = $('.tree-scroll');
+const previous = $<HTMLButtonElement>('#track-prev');
+const next = $<HTMLButtonElement>('#track-next');
+const copies = PEOPLE.map(({ name }) => {
+  const cell = document.createElement('div');
+  const value = document.createElement('strong');
+  cell.append(name, value);
+  $('#track-copies').append(cell);
+  return value;
+});
+
+function updateTracker() {
+  if (tracker.hidden) return;
+  let info = '';
+  PEOPLE.forEach(({ id }, i) => {
+    const doc = state.net.doc(id);
+    const node = doc instanceof Doc ? doc.inspect(tracked) : null;
+    const value = !node ? 'Not applied' : node.index === null ? 'Deleted' : 'Pos ' + (node.index + 1);
+    if (copies[i].textContent !== value) copies[i].textContent = value;
+    if (node && !info) {
+      const ch = node.text === ' ' ? 'Space' : JSON.stringify(node.text);
+      info = ch + ' · ' + tracked + ' · parent ' + node.parent;
+    }
+  });
+  const label = $('#track-id');
+  if (label.textContent !== info) label.textContent = info;
+}
+
+function follow(index: number, reveal = true) {
+  if (displayed[index]) tracked = displayed[index];
+  tracker.hidden = !tracked;
+  if (tracker.hidden) return;
+  treeSvg.querySelector('.tracked')?.classList.remove('tracked');
+  const item = treeSvg.querySelector<SVGGElement>(`[data-index="${index}"]`);
+  item?.classList.add('tracked');
+  previous.disabled = !displayed.length || index === 0;
+  next.disabled = !displayed.length || index === displayed.length - 1;
+  updateTracker();
+  if (!reveal || !item) return;
+  // Announce deliberate navigation without reading every robot keystroke.
+  $('#track-announcement').textContent = $('#track-id').textContent + '. ' +
+    PEOPLE.map((p, i) => p.name + ' ' + copies[i].textContent).join(', ');
+  const bounds = item.getBoundingClientRect();
+  const box = scroller.getBoundingClientRect();
+  if (bounds.left < box.left + 8 || bounds.right > box.right - 8) scroller.scrollLeft += bounds.left - box.left - box.width / 2;
+  if (bounds.top < box.top + 8 || bounds.bottom > box.bottom - 8) scroller.scrollTop += bounds.top - box.top - box.height / 2;
+}
+
+function move(direction: number) {
+  const i = displayed.indexOf(tracked);
+  const to = i < 0 && direction < 0 ? displayed.length - 1 : i + direction;
+  if (displayed[to]) follow(to);
+}
+previous.onclick = () => move(-1);
+next.onclick = () => move(1);
+scroller.addEventListener('keydown', event => {
+  if (event.altKey || event.metaKey || event.ctrlKey) return;
+  if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+  event.preventDefault();
+  if (event.key === 'Home') follow(0);
+  else if (event.key === 'End') follow(displayed.length - 1);
+  else move(event.key === 'ArrowLeft' ? -1 : 1);
+});
+treeSvg.addEventListener('click', event => {
+  const target = (event.target as Element).closest('[data-index]');
+  if (target) follow(Number(target.getAttribute('data-index')));
+});
 
 function renderTree() {
   treeWho.querySelectorAll('button').forEach((b) => {
@@ -612,12 +682,15 @@ function renderTree() {
     b.classList.toggle('on', selected);
     b.setAttribute('aria-pressed', String(selected));
   });
+  displayed = [];
   const doc = state.net.doc(state.treeWho);
+  $('#track-hint').hidden = !(doc instanceof Doc);
+  tracker.hidden = !(doc instanceof Doc);
   if (!(doc instanceof Doc)) {
     treeSvg.setAttribute('width', '560');
     treeSvg.setAttribute('height', '90');
     treeSvg.innerHTML = `<text x="16" y="40" fill="#8b929c">The naive algorithm has no structure to show: just a string and indices.</text>
-      <text x="16" y="62" fill="#8b929c">That missing structure is why it can't agree.</text>`;
+      <text x="16" y="62" fill="#8b929c">Concurrent edits can make those positions disagree.</text>`;
     return;
   }
   const root = doc.snapshot(TREE_LIMIT);
@@ -665,7 +738,8 @@ function renderTree() {
     }
     const col = COLOR[n.by] ?? '#e8e6e1';
     const ch = n.ch === ' ' ? '·' : n.ch === '\n' ? '↵' : escapeHtml(n.ch);
-    out += `<g><title>${escapeHtml(n.key)}${n.deleted ? ' (deleted)' : ''}</title>`;
+    const index = displayed.push(n.key) - 1;
+    out += `<g data-index="${index}"><rect x="${cx-7.5}" y="${cy-8}" width="15" height="26" fill="transparent"/><title>${escapeHtml(n.key)}${n.deleted ? ' (deleted)' : ''}</title>`;
     out += n.deleted
       ? `<circle cx="${cx}" cy="${cy}" r="6.5" fill="none" stroke="${col}" stroke-opacity=".55"/>`
       : `<circle cx="${cx}" cy="${cy}" r="6.5" fill="${col}"/>`;
@@ -673,6 +747,7 @@ function renderTree() {
   }
   if (doc.nodeCount > TREE_LIMIT) out += `<text x="${width - 200}" y="14" fill="#8b929c">first ${TREE_LIMIT} nodes shown</text>`;
   treeSvg.innerHTML = out;
+  follow(tracked ? displayed.indexOf(tracked) : 0, false);
 }
 
 // ------------------------------------------------------------------ status
@@ -687,6 +762,7 @@ function fnv(s: string) {
 }
 
 function renderStatus() {
+  updateTracker();
   const net = state.net;
   const { texts, applied, total, held, phase, distinct, gaps, skipped } = agreement(IDS.map(id => net.doc(id)));
   const hashes = texts.map(fnv);
@@ -769,6 +845,9 @@ function handleDelivery(d: Delivery, now: number) {
 }
 
 function reset(algo: Algo, opts: { chaos?: boolean; seedText?: string | null } = {}) {
+  tracked = '';
+  tracker.hidden = true;
+  displayed = [];
   state.algo = algo;
   setAlgoButtons();
   const seed = rng.int(1, 2 ** 30);

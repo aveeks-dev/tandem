@@ -326,3 +326,21 @@ test('two isolated gaps stay in dependency order across thousands of unrelated e
   assert.equal(peer.text(), a.text());
   assert.throws(() => a.opsSince({ A: -1 }), RangeError);
 });
+
+test('a stable character ID distinguishes missing, shifted and deleted nodes across copies', () => {
+  const first = new Doc('alice'), second = new Doc('bob');
+  const base = first.insert(0, 'ab');
+  const key = '2@alice';
+  assert.equal(second.inspect(key), null);
+  second.receive(base);
+  const prepend = second.insert(0, '🙂');
+  assert.deepEqual(second.inspect(key), { text: 'b', parent: '1@alice', index: 3 });
+  assert.equal(first.inspect(key)?.index, 1);
+  const deletion = first.delete(1);
+  first.receive(prepend);
+  second.receive(deletion);
+  for (const doc of [first,second]) {
+    assert.deepEqual(doc.inspect(key), { text: 'b', parent: '1@alice', index: null });
+    assert.equal(doc.inspect('root'), null);
+  }
+});

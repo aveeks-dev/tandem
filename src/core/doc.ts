@@ -139,6 +139,17 @@ export class Doc {
     return { ...this.vv };
   }
 
+  /** Track a stable insertion ID even after its character disappears. */
+  inspect(key: string) {
+    const node = this.nodes.get(key);
+    if (!node || !node.parent) return null;
+    return {
+      text: node.ch,
+      parent: node.parent.key,
+      index: node.visible ? this.order.visibleIndexOf(node) : null,
+    };
+  }
+
   /** Number of nodes in the tree, tombstones included (not the root). */
   get nodeCount(): number {
     return this.nodes.size - 1;

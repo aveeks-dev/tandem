@@ -125,3 +125,30 @@ test('three tabs retain an offline author’s edits after the author leaves', as
   await second.reload();
   await expect(second.locator('#room-text')).toHaveValue('ALet’s meet at noon.B');
 });
+
+test('track one character as its position shifts and a deletion reaches other replicas', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto('/');
+  const tree = page.locator('.tree-scroll');
+  const positions = page.locator('#track-copies strong');
+  await expect(page.locator('#track-id')).toContainText('1@alice');
+  await tree.press('End');
+  await expect(page.locator('#tree .tracked')).toHaveAttribute('data-index', '29');
+  await tree.press('Home');
+  await tree.press('ArrowRight');
+  await expect(positions).toHaveText(['Pos 2','Pos 2','Pos 2']);
+  await page.getByRole('button', { name: 'Go offline · Alice' }).click();
+  const a = page.locator('#replicas textarea').first();
+  await a.fill('!Three replicas, one document. ');
+  await expect(positions).toHaveText(['Pos 3','Pos 2','Pos 2']);
+  await a.fill('!Tree replicas, one document. ');
+  await expect(positions).toHaveText(['Deleted','Pos 2','Pos 2']);
+  await page.locator('[data-who="bob"]').click();
+  await expect(page.locator('#track-id')).toContainText('2@alice');
+  await page.locator('#heal').click();
+  await expect(positions).toHaveText(['Deleted','Deleted','Deleted']);
+  await page.locator('#tree [data-index="0"]').click();
+  await expect(page.locator('#track-id')).toContainText('31@alice');
+  await page.locator('[data-algo="naive"]').first().click();
+  await expect(page.locator('#tracker')).toBeHidden();
+});

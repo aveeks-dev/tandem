@@ -7,6 +7,12 @@ Each character gets a unique id and is stored in a tree, based on the Fugue algo
 - The order of characters is kept in a chunked list with a Fenwick tree on top, so finding a position takes O(log n) instead of walking the whole tree.
 - Edit history is saved in a small binary format that packs runs of typing together. It's about 1.5 bytes per edit, versus 86 as JSON.
 
+## Follow a character
+
+Turn off **Robot typists** and reset the simulator. In **Inside the CRDT**, select the second dot. Take Alice offline and insert a character at the beginning of her copy. The same ID moves from position 2 to 3 on Alice alone. Delete the selected character and heal the links. After repair, all three copies retain its ID as a tombstone.
+
+The tree draws up to 600 nodes. The position readout looks up the selected ID directly in each document, even beyond the drawing limit. “Not applied” means the insertion is absent or still waiting for a dependency. Positions are one-based UTF-16 units, so a single emoji can occupy two nodes.
+
 ## Results
 
 The original run used a 1,000,000-edit synthetic trace on Node 24. Reproduce the workload with `npm run bench -- 1000000`. Throughput depends on the machine.

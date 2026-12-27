@@ -111,8 +111,18 @@
             <h2>Inside the CRDT</h2>
             <div class="seg small" id="treeWho"></div>
           </div>
-          <p class="hint">Every character is a node. Typing forward grows a row; a step down is a branch, where text was inserted before something or two people wrote at once. Hollow nodes are deleted characters kept as tombstones.</p>
-          <div class="tree-scroll"><svg id="tree" role="img" aria-label="Tree of characters in the selected replica"></svg></div>
+          <p class="hint" id="track-hint">Select a dot or use ← and → in the tree. Follow one character across three copies. Hollow dots mark deletions.</p>
+          <div class="tree-scroll" tabindex="0" role="region" aria-label="Character tree" aria-describedby="track-hint"><svg id="tree" role="img" aria-label="Tree of characters in the selected replica"></svg></div>
+          <div id="tracker" hidden>
+            <div class="track-controls">
+              <button class="ghost" id="track-prev" aria-label="Previous character">←</button>
+              <strong id="track-id"></strong>
+              <button class="ghost" id="track-next" aria-label="Next character">→</button>
+            </div>
+            <div id="track-copies"></div>
+            <span class="sr-only" id="track-announcement" role="status"></span>
+            <p class="hint">Positions count from 1 in UTF-16 units. The ID stays the same when other edits shift a character.</p>
+          </div>
         </div>
         <div class="panel stats-panel">
           <h2>Wire &amp; replicas</h2>
@@ -141,7 +151,7 @@
 
       <section class="explain">
         <article>
-          <h3><span>01</span>A tree, not indices</h3>
+          <h3><span>01</span>Stable character IDs</h3>
           <p>“Insert at 5” means different things on replicas that have seen different edits. Tandem names every character with a unique id and hangs it off its neighbour in a tree (the Fugue construction). The document is an in-order walk of that tree, and sibling order is fixed by id, so replicas that hold the same nodes always read the same text.</p>
         </article>
         <article>
@@ -154,7 +164,7 @@
         </article>
         <article>
           <h3><span>04</span>Fast at a million edits</h3>
-          <p>The walk order lives in a chunked list with a Fenwick tree over chunk sizes, so finding the n-th character or a node's position is O(log n). One million edits replay in about 1.3 s in Node, about 800k ops/s, 3.9× faster than the linear-scan version.</p>
+          <p>The walk order lives in a chunked list with a Fenwick tree over chunk sizes, so finding the n-th character or a node's position is O(log n). My original Node benchmark replayed one million synthetic edits in about 1.3 seconds. <a href="https://github.com/aveeks-dev/tandem/blob/main/bench/bench.ts">Run the benchmark</a> to measure your machine.</p>
         </article>
       </section>
     </main>
