@@ -26,8 +26,12 @@
       <h2 id="orders-title">Three edits, six possible orders</h2>
       <p>Each author starts with <code id="seed"></code> and makes one edit offline. A fourth copy receives all three edits, one batch at a time.</p>
       <div id="presets"></div>
+      <div id="custom-edits" hidden></div>
       <div id="edits"></div>
-      <label for="batch" id="batch-label">Batches delivered</label>
+      <div class="orders-head">
+        <label for="batch" id="batch-label">Batches delivered</label>
+        <a id="order-link" href="#orders">Link to this step ↗</a>
+      </div>
       <input type="range" id="batch" min="0" max="3" value="3">
       <div id="outcomes">
         <div class="order-row"><span>Order</span><span>By position</span><span>By ID · Tandem</span></div>

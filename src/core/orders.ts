@@ -67,3 +67,38 @@ export function explore(scenario: Scenario) {
     return { order, frames, result: frames[frames.length - 1] };
   });
 }
+
+// Eleven independent choices per author. Use a fixed alphabet so every link
+// encodes only preset IDs, never text from a user's live replicas.
+const seed = 'abcde';
+const additions = ['X', 'Y', 'Z'];
+export const choices = additions.map(letter => [
+  ...Array.from(seed, (ch, at) => ({ label: 'Delete ' + ch, edit: { at, remove: 1 } })),
+  ...Array.from(seed, (ch, at) => ({ label: letter + ' before ' + ch, edit: { at, insert: letter } })),
+  { label: letter + ' at end', edit: { at: seed.length, insert: letter } },
+]);
+
+export function customCase(picks: number[]): Scenario {
+  function edit(author: number) {
+    const id = picks[author];
+    if (!Number.isInteger(id) || !choices[author][id]) throw new RangeError('Invalid edit');
+    return choices[author][id].edit;
+  }
+  return {
+    title: 'Build a case',
+    initial: seed,
+    edits: [edit(0), edit(1), edit(2)],
+    why: '',
+  };
+}
+
+export const presets = ['gap', 'double', 'delete', 'custom'] as const;
+export function parseOrderLink(hash: string) {
+  const match = /^#orders\/(gap|double|delete|custom)\/([0-3])(?:\/(\d|10)-(\d|10)-(\d|10))?$/.exec(hash);
+  if (!match || (match[1] === 'custom') !== (match[3] !== undefined)) return null;
+  return {
+    index: presets.findIndex(key => key === match[1]),
+    step: Number(match[2]),
+    picks: match.slice(3).map(Number),
+  };
+}

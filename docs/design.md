@@ -1,0 +1,43 @@
+# How Tandem works
+
+Each character gets a unique id and is stored in a tree, based on the Fugue algorithm (Weidner and Kleppmann, 2023). The document is an in-order walk of the tree, and siblings are sorted by id, so any two replicas with the same set of characters show the same text no matter what order the edits arrived in. When two people type at the same spot at the same time, their words don't get mixed together letter by letter.
+
+- Edits that arrive before the edit they depend on wait in a buffer until it shows up.
+- Lost messages get fixed by gossip. Replicas swap version vectors and resend whatever the other one is missing.
+- The order of characters is kept in a chunked list with a Fenwick tree on top, so finding a position takes O(log n) instead of walking the whole tree.
+- Edit history is saved in a small binary format that packs runs of typing together. It's about 1.5 bytes per edit, versus 86 as JSON.
+
+## Results
+
+The original run used a 1,000,000-edit synthetic trace on Node 24. Reproduce the workload with `npm run bench -- 1000000`. Throughput depends on the machine.
+
+- about 670k-800k edits per second, local or remote
+- the Fenwick tree made it 3.9x faster than my first version, which scanned every chunk
+- history is 58x smaller with the binary format than as JSON
+
+The tests include a fuzz test that runs 2,000 random networks with up to 40% packet loss, duplicate packets, reordering and partitions, and checks that every replica ends up identical.
+
+## Checking agreement
+
+The simulator can observe every author’s counter and compare it with the number of unique operations applied at each replica. The index baseline tracks only the largest counter it has seen per author. Receiving operation 2 first can cause it to discard operation 1 as a duplicate. [The agreement tests](../test/agreement.test.ts) include a case where both documents look identical despite that gap.
+
+The [delivery-order test](../test/orders.test.ts) isolates a different problem. All three authors start with `abcde`. Each can delete one of five letters or insert their own letter at one of six boundaries. The observer receives every batch exactly once. That gives 11³ combinations and six orders each, or 7,986 runs per algorithm. Comparing final strings across orders tests convergence. Checking which letters survived tests the effect of the edits.
+
+## Files
+
+- `src/core/doc.ts` - the CRDT
+- `src/core/order.ts` - chunked list and Fenwick tree
+- `src/core/codec.ts` - binary history format
+- `src/core/net.ts` - network simulator used by the tests and the demo
+- `src/core/naive.ts` - the index-based version that breaks
+- `src/ui/` - the demo page
+- `test/`, `bench/`
+
+## Limitations
+
+- The editor uses UTF-16 offsets to match browser textareas. It keeps surrogate pairs together when diffing edits, but a multi-code-point grapheme can still span several operations. During IME composition the simulation clock pauses until the draft is committed or canceled.
+
+- Deleted characters are kept forever (no garbage collection).
+- Replica ids have to be unique. If two copies use the same id it throws an error, so a new session should use `newReplicaId()`.
+- In a few edge cases a remote insert walks a long chain of characters, so that step isn't O(log n).
+- The network runs in a single browser tab. It has no server or persistent document storage.

@@ -52,3 +52,24 @@
   .order-row { grid-template-columns: 43px 1fr 1fr; gap: 6px; padding: 6px 2px; overflow-wrap: anywhere; }
   .order-row b { width: 13px; }
 }
+
+#orders [hidden] { display: none; }
+#custom-edits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+#custom-edits select {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  margin-top: 4px;
+  padding: 4px;
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--fg);
+  border: 1px solid #556071;
+  font: inherit;
+}
+#order-link { color: var(--bob); text-underline-offset: 3px; }
+@media (max-width: 580px) {
+  #custom-edits { grid-template-columns: 1fr; gap: 6px; }
+  #custom-edits label { display: grid; grid-template-columns: 58px 1fr; align-items: center; }
+  #custom-edits select { margin: 0; font-size: 16px; }
+}
