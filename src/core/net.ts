@@ -217,7 +217,7 @@ export class Network<D extends Replica<any> = Doc> {
 }
 
 function sortKeys(v: VersionVector): VersionVector {
-  const out: VersionVector = {};
+  const out: VersionVector = Object.create(null);
   for (const k of Object.keys(v).sort()) out[k] = v[k];
   return out;
 }

@@ -8,7 +8,7 @@ export function agreement(docs: readonly (Doc | NaiveDoc)[]) {
   const texts = docs.map(doc => doc.text());
   const distinct = new Set(texts).size;
   const versions = docs.map(doc => doc.version());
-  const total = docs.reduce((sum, doc, i) => sum + (versions[i][doc.replica] ?? 0), 0);
+  const total = docs.reduce((sum, doc, i) => sum + (Object.hasOwn(versions[i], doc.replica) ? versions[i][doc.replica] : 0), 0);
   const applied = docs.map(doc => doc.appliedCount);
   const skipped = versions.map((v, i) => Object.values(v).reduce((n, c) => n + c, 0) - applied[i]);
   const gaps = skipped.reduce((n, c) => n + c, 0);

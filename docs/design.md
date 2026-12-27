@@ -17,6 +17,12 @@ The original run used a 1,000,000-edit synthetic trace on Node 24. Reproduce the
 
 The tests include a fuzz test that runs 2,000 random networks with up to 40% packet loss, duplicate packets, reordering and partitions, and checks that every replica ends up identical.
 
+## Rejecting conflicting deliveries
+
+A duplicate is safe to ignore only if it describes the same edit. Two copies using the same author ID might both generate edit 1, one inserting a letter and the other deleting a character. Checking an ID against the visible tree misses deletes and buffered operations.
+
+Tandem checks the full delivery before changing the document. It compares payloads against per-author histories, pending operations and other entries in the batch. The index stores one extra reference per recorded operation. Consecutive counters from a single author avoid the temporary batch map. The [delivery tests](../test/delivery.test.ts) check that a rejected message leaves the original text, version and pending count intact.
+
 ## Checking agreement
 
 The simulator can observe every author’s counter and compare it with the number of unique operations applied at each replica. The index baseline tracks only the largest counter it has seen per author. Receiving operation 2 first can cause it to discard operation 1 as a duplicate. [The agreement tests](../test/agreement.test.ts) include a case where both documents look identical despite that gap.

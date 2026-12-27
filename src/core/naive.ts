@@ -18,7 +18,7 @@ export class NaiveDoc {
   readonly replica: ReplicaId;
   private value = '';
   private counter = 0;
-  private readonly vv: VersionVector = {};
+  private readonly vv: VersionVector = Object.create(null);
   private readonly log: NaiveOp[] = [];
   private readonly authorship: ReplicaId[] = [];
 
@@ -75,7 +75,7 @@ export class NaiveDoc {
   }
 
   opsSince(theirs: VersionVector): NaiveOp[] {
-    return this.log.filter((op) => op.id.c > (theirs[op.id.r] ?? 0));
+    return this.log.filter((op) => !Object.hasOwn(theirs, op.id.r) || op.id.c > theirs[op.id.r]);
   }
 
   private nextId(): Id {

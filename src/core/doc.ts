@@ -81,24 +81,27 @@ const ROOT_KEY = 'root';
 
 export class Doc {
   readonly replica: ReplicaId;
-  private counter = 0;
   private readonly root: CharNode;
   private readonly nodes = new Map<string, CharNode>();
   private readonly order = new OrderList<CharNode>();
   /** Highest contiguous counter applied from each replica. */
-  private readonly vv: VersionVector = {};
+  private readonly vv: VersionVector = Object.create(null);
   /** Every applied op, in apply order, so peers can catch up. */
   private readonly log: Op[] = [];
+  // Contiguous per-author counters let us look up the original operation in
+  // constant time, including deletes which have no node in the text tree.
+  private readonly byAuthor = new Map<ReplicaId, Op[]>();
   /**
    * Remote ops that arrived before something they depend on, filed under the
    * one thing they are waiting for, so applying an op wakes only its
    * dependants instead of rescanning everything (O(n) overall, not O(n²)).
    */
   private readonly waiting = new Map<string, Op[]>();
-  /** Keys of every op in `waiting`, so resent duplicates are stored once. */
-  private readonly pendingKeys = new Set<string>();
+  /** Keep the payload so a conflicting retransmission cannot replace it. */
+  private readonly pending = new Map<string, Op>();
   /** Deletes that hit an already-deleted character (concurrent deletes). */
   private redundantDeletes = 0;
+  private highestOwnId = 0;
 
   constructor(replica: ReplicaId) {
     if (!replica || replica.includes('@')) throw new Error(`bad replica id: ${replica}`);
@@ -146,7 +149,7 @@ export class Doc {
   }
 
   get pendingCount(): number {
-    return this.pendingKeys.size;
+    return this.pending.size;
   }
 
   get stats() {
@@ -155,7 +158,7 @@ export class Doc {
       nodes: this.nodeCount,
       tombstones: this.nodeCount - this.length,
       ops: this.log.length,
-      pending: this.pendingKeys.size,
+      pending: this.pending.size,
       redundantDeletes: this.redundantDeletes,
       chunks: this.order.chunkCount,
     };
@@ -166,6 +169,7 @@ export class Doc {
   /** Insert text so that it starts at visible index `index`. */
   insert(index: number, text: string): Op[] {
     if (index < 0 || index > this.length) throw new RangeError(`insert at ${index} of ${this.length}`);
+    if (text.length) this.checkLocalAuthor();
     const ops: Op[] = [];
     // The node the new text follows: the last visible character before the
     // cursor, or the root at the start of the document.
@@ -198,6 +202,7 @@ export class Doc {
     if (length < 0 || index < 0 || index + length > this.length) {
       throw new RangeError(`delete ${index}+${length} of ${this.length}`);
     }
+    if (length) this.checkLocalAuthor();
     const targets: CharNode[] = [];
     for (let i = 0; i < length; i++) targets.push(this.order.visibleAt(index + i));
     return targets.map((n) => {
@@ -218,34 +223,49 @@ export class Doc {
   receive(ops: readonly Op[]): Change[] {
     const changes: Change[] = [];
     const queue: Op[] = [];
+    // Validate the entire delivery before applying any suffix. A failed
+    // delivery must not advance a version or wake a waiting dependency.
+    // A contiguous single-author run has no internal duplicates. Replay
+    // these runs in counter order without a temporary map or a waiting list.
+    const direction = ops.length > 1 && ops[1]?.id?.c < ops[0]?.id?.c ? -1 : 1;
+    let run = true;
+    for (let i = 0; i < ops.length; i++) {
+      validate(ops[i]);
+      if (ops[i].id.r !== ops[0].id.r || ops[i].id.c !== ops[0].id.c + i * direction) run = false;
+    }
+    const batch = run ? null : new Map<string, Op>();
     for (const op of ops) {
-      validate(op);
+      const key = batch || this.pending.size ? idKey(op.id) : '';
+      const known = this.byAuthor.get(op.id.r)?.[op.id.c - 1] ?? this.pending.get(key) ?? batch?.get(key);
+      if (known) {
+        if (!samePayload(known, op)) throw new ReplicaIdConflict(op.id.r);
+        continue;
+      }
+      batch?.set(key, op);
       queue.push(op);
     }
+    // The stack also receives dependencies as they become ready.
+    if (!run || direction === 1) queue.reverse();
     while (queue.length > 0) {
       const op = queue.pop()!;
-      const key = idKey(op.id);
+      if (op.id.r === this.replica) this.highestOwnId = Math.max(this.highestOwnId, op.id.c);
       const state = this.readiness(op);
-      if (state === 'dup') {
-        this.checkDuplicate(op);
-        continue;
-      }
       if (state !== 'ready') {
-        if (!this.pendingKeys.has(key)) {
-          this.pendingKeys.add(key);
-          const list = this.waiting.get(state.on);
-          if (list) list.push(op);
-          else this.waiting.set(state.on, [op]);
-        }
+        this.pending.set(idKey(op.id), op);
+        const list = this.waiting.get(state.on);
+        if (list) list.push(op);
+        else this.waiting.set(state.on, [op]);
         continue;
       }
-      this.pendingKeys.delete(key);
       const change = this.applyRemote(op);
       if (change) changes.push(change);
       // Wake whatever was waiting on this op: the next op from the same
       // replica, and (for an insert) ops that attach to or delete this node.
-      this.wake(`seq:${key}`, queue);
-      if (op.t === 'ins') this.wake(`node:${key}`, queue);
+      if (this.pending.size) {
+        const key = idKey(op.id);
+        this.wake(`seq:${key}`, queue);
+        if (op.t === 'ins') this.wake(`node:${key}`, queue);
+      }
     }
     return mergeChanges(changes);
   }
@@ -255,24 +275,8 @@ export class Doc {
     if (!list) return;
     this.waiting.delete(on);
     for (const op of list) {
-      this.pendingKeys.delete(idKey(op.id));
+      this.pending.delete(idKey(op.id));
       queue.push(op);
-    }
-  }
-
-  /**
-   * An op whose id we already hold must be the same op. If it is not, two
-   * live Docs are using one replica id (say, a page reloaded and started
-   * counting from 1 again). Their ops would be silently dropped as
-   * duplicates and the replicas would never converge, so fail loudly.
-   */
-  private checkDuplicate(op: Op) {
-    if (op.t !== 'ins') return;
-    const n = this.nodes.get(idKey(op.id));
-    if (!n) return; // the id is a delete we already applied
-    const parentKey = op.p ? idKey(op.p) : ROOT_KEY;
-    if (n.ch !== op.ch || n.side !== op.s || (n.parent?.key ?? ROOT_KEY) !== parentKey) {
-      throw new ReplicaIdConflict(op.id.r);
     }
   }
 
@@ -280,26 +284,32 @@ export class Doc {
   opsSince(theirs: VersionVector): Op[] {
     const out: Op[] = [];
     for (const op of this.log) {
-      if (op.id.c > (theirs[op.id.r] ?? 0)) out.push(op);
+      if (!Object.hasOwn(theirs, op.id.r) || op.id.c > theirs[op.id.r]) out.push(op);
     }
     return out;
   }
 
   // ---------------------------------------------------------------- internals
 
+  private checkLocalAuthor() {
+    // A partially restored author must finish replay before allocating IDs.
+    if (this.highestOwnId > (this.vv[this.replica] ?? 0)) throw new ReplicaIdConflict(this.replica);
+  }
+
   private nextId(): Id {
-    this.counter = Math.max(this.counter, this.vv[this.replica] ?? 0) + 1;
-    return { r: this.replica, c: this.counter };
+    return { r: this.replica, c: (this.vv[this.replica] ?? 0) + 1 };
   }
 
   private record(op: Op) {
+    let history = this.byAuthor.get(op.id.r);
+    if (!history) this.byAuthor.set(op.id.r, history = []);
+    history.push(op);
     this.vv[op.id.r] = op.id.c;
     this.log.push(op);
   }
 
-  private readiness(op: Op): 'ready' | 'dup' | { on: string } {
+  private readiness(op: Op): 'ready' | { on: string } {
     const seen = this.vv[op.id.r] ?? 0;
-    if (op.id.c <= seen) return 'dup';
     // Ops from one replica apply in its own order. Because a replica's ops
     // already respect everything it had seen, this plus the parent/target
     // check below is enough for causal delivery.
@@ -481,6 +491,12 @@ export function newReplicaId(prefix = 'r'): ReplicaId {
 const isId = (x: unknown): x is Id =>
   typeof x === 'object' && x !== null && typeof (x as Id).r === 'string' && (x as Id).r.length > 0 && !(x as Id).r.includes('@') && Number.isSafeInteger((x as Id).c) && (x as Id).c > 0;
 
+function samePayload(a: Op, b: Op): boolean {
+  if (a.t === 'del' && b.t === 'del') return idKey(a.target) === idKey(b.target);
+  return a.t === 'ins' && b.t === 'ins' && a.ch === b.ch && a.s === b.s &&
+    a.p?.r === b.p?.r && a.p?.c === b.p?.c;
+}
+
 /** Reject malformed ops from the wire before they can corrupt state. */
 function validate(op: Op): void {
   const bad = (why: string) => {
@@ -495,6 +511,7 @@ function validate(op: Op): void {
     if (op.p && op.p.r === op.id.r && op.p.c >= op.id.c) bad('parent must precede the op');
   } else if (op.t === 'del') {
     if (!isId(op.target)) bad('bad target');
+    if (op.target.r === op.id.r && op.target.c >= op.id.c) bad('target must precede the op');
   } else {
     bad('unknown type');
   }
