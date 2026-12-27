@@ -14,12 +14,28 @@
     <header class="top">
       <div class="brand">
         <h1><span class="mark"><i></i><i></i></span>Tandem</h1>
-        <p class="tagline">A collaborative-text CRDT built from scratch. <em>Break the network. Watch it heal.</em></p>
+        <p class="tagline">Three people edit offline. <em>Will they agree when they reconnect?</em></p>
       </div>
+      <button id="compare">Compare merge algorithms ↗</button>
       <div id="status" class="status" aria-hidden="true"></div>
       <div id="statusSr" class="sr-only" role="status" aria-live="polite"></div>
     </header>
 
+    <dialog id="orders" aria-labelledby="orders-title">
+      <div class="orders-head"><small>DELIVERY ORDER EXPERIMENT</small><form method="dialog"><button>Close ×</button></form></div>
+      <h2 id="orders-title">Three edits, six possible orders</h2>
+      <p>Each author starts with <code id="seed"></code> and makes one edit offline. A fourth copy receives all three edits, one batch at a time.</p>
+      <div id="presets"></div>
+      <div id="edits"></div>
+      <label for="batch" id="batch-label">Batches delivered</label>
+      <input type="range" id="batch" min="0" max="3" value="3">
+      <div id="outcomes">
+        <div class="order-row"><span>Order</span><span>By position</span><span>By ID · Tandem</span></div>
+        <div id="results"></div>
+      </div>
+      <p id="summary" role="status"></p>
+      <p id="why"></p>
+    </dialog>
     <main>
       <section class="controls" aria-label="Simulation controls">
         <div class="group">
@@ -38,7 +54,8 @@
             <button data-scenario="naive">Why indices fail</button>
           </div>
         </div>
-        <div class="group sliders">
+        <button class="ghost adjust" aria-expanded="false" aria-controls="networkSettings">Network settings</button>
+        <div class="group sliders" id="networkSettings">
           <label>Latency <output id="latencyOut"></output><input id="latency" type="range" min="40" max="3000" step="10" value="700" /></label>
           <label>Packet loss <output id="lossOut"></output><input id="loss" type="range" min="0" max="0.6" step="0.01" value="0.05" /></label>
           <label>Duplicates <output id="dupOut"></output><input id="dup" type="range" min="0" max="0.5" step="0.01" value="0.05" /></label>

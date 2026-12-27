@@ -1,10 +1,12 @@
 # Tandem
 
-A CRDT for collaborative text editing that I wrote from scratch in TypeScript, plus a browser demo where three copies of a document sync over a fake network that you can break.
+Three people edit the same document offline. What should happen when two of them delete the same letter?
 
-Demo: https://tandem-seven-gilt.vercel.app
+[Compare all six delivery orders](https://tandem-seven-gilt.vercel.app/#orders) · [Open the network simulator](https://tandem-seven-gilt.vercel.app/)
 
-In the demo you can cut links between replicas, drop or duplicate packets, and add latency, then watch all three copies end up with the same text. There's also a "naive indices" mode that syncs edits as "insert at position i", to show why that doesn't work.
+Choose **Double delete** and drag the slider. The left column deletes by position. The right targets a character ID. Both run the actual TypeScript implementations, with each author's edits delivered as one batch.
+
+In the simulator, type in any replica, cut a link, or drop packets. Reconnect with gossip repair enabled to exchange missing edits.
 
 ## How it works
 

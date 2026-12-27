@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { setupOrders } from "./orders.ts";
 import './style.css';
 import { Doc, type Change, type TreeSnapshot, type VersionVector } from '../core/doc.ts';
 import { NaiveDoc } from '../core/naive.ts';
@@ -1030,3 +1031,9 @@ new ResizeObserver(() => {
   placeLinkButtons();
 }).observe(canvas);
 requestAnimationFrame(frame);
+setupOrders(pauseBtn, () => state.paused);
+
+const adjust = $<HTMLButtonElement>('.adjust');
+adjust.addEventListener('click', () => {
+  adjust.setAttribute('aria-expanded', String(adjust.getAttribute('aria-expanded') !== 'true'));
+});

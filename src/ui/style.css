@@ -717,3 +717,18 @@ h2 {
     transition: none;
   }
 }
+
+.adjust { display: none; }
+
+@media (max-width: 720px) {
+  .top { gap: 12px; padding-top: 18px; }
+  .controls { gap: 12px; }
+  .adjust { display: block; }
+  .adjust::after { content: ' +'; }
+  .adjust[aria-expanded=true]::after { content: ' −'; }
+  .adjust[aria-expanded=false] + .sliders { display: none; }
+  .sliders { width: 100%; }
+  .sliders label { flex: 1 1 145px; }
+  .toggles { font-size: 12px; }
+  .chips button, button.ghost { min-height: 38px; font-size: 12px; }
+}
