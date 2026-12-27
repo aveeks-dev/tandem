@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
+import { setupRoom } from './room.ts';
 import { setupOrders } from "./orders.ts";
 import './style.css';
-import { deletionSpan, splitsPair, textEdit } from './text-edit.ts';
+import { deletionSpan, splitsPair, textEdit, transform } from './text-edit.ts';
 import { Doc, type Change, type TreeSnapshot } from '../core/doc.ts';
 import { agreement } from '../core/agreement.ts';
 import { NaiveDoc } from '../core/naive.ts';
@@ -240,12 +241,6 @@ function localEdit(id: string, next: string) {
   if (added) ops.push(...doc.insert(p, added));
   state.net.broadcast(id, ops);
   markDirty(id);
-}
-
-/** Shift a caret position past a remote change. */
-function transform(pos: number, c: Change): number {
-  if (c.kind === 'insert') return c.index < pos ? pos + c.text.length : pos;
-  return c.index < pos ? pos - Math.min(c.length, pos - c.index) : pos;
 }
 
 function applyRemote(id: string, changes: Change[]) {
@@ -1049,6 +1044,7 @@ new ResizeObserver(() => {
 }).observe(canvas);
 requestAnimationFrame(frame);
 setupOrders(pauseBtn, () => state.paused);
+setupRoom(pauseBtn, () => state.paused);
 
 const adjust = $<HTMLButtonElement>('.adjust');
 adjust.addEventListener('click', () => {

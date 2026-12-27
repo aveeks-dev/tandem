@@ -24,3 +24,9 @@ export function textEdit(previous: string, next: string) {
   if (splitsPair(previous, previous.length - suffix) || splitsPair(next, next.length - suffix)) suffix--;
   return { start, removed: previous.length - start - suffix, added: next.slice(start, next.length - suffix) };
 }
+
+/** Shift a caret position past a remote change. */
+export function transform(pos: number, c: import('../core/doc.ts').Change): number {
+  if (c.kind === 'insert') return c.index < pos ? pos + c.text.length : pos;
+  return c.index < pos ? pos - Math.min(c.length, pos - c.index) : pos;
+}

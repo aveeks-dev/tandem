@@ -1,0 +1,25 @@
+#room {
+  width: min(620px, 95vw);
+  max-width: 95vw;
+  max-height: 94dvh;
+  padding: clamp(16px, 4vw, 32px);
+  border: 1px solid var(--line-2);
+  border-radius: 18px;
+  background: var(--bg-2);
+  color: var(--fg);
+}
+#room::backdrop { background: #030509dc; }
+#room h2 { font: 400 clamp(32px,5vw,48px)/1.1 var(--serif); margin: 18px 0 12px; }
+#room p, #room-stats { color: #c0c8d3; }
+.room-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 22px 0; }
+#room-link { color: #101719; background: var(--bob); padding: 10px 14px; border-radius: 8px; text-decoration: none; }
+#room-label { font-size: 12px; color: var(--carol); }
+#room-text {
+  display: block; width: 100%; min-height: 145px; padding: 14px; margin: 8px 0 16px;
+  border: 1px solid #515d6c; border-radius: 10px; resize: vertical;
+  color: var(--fg); background: var(--bg); font: 16px/1.55 var(--mono);
+}
+#room-status { color: var(--carol); font-weight: 700; }
+#room-status.confirmed { color: var(--good); }
+#room-stats, .room-fine { font-size: 12px; line-height: 1.6; }
+.room-fine { border-top: 1px solid var(--line-2); padding-top: 14px; margin: 20px 0 0; }

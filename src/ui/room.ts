@@ -1,0 +1,135 @@
+import { newReplicaId, type Op } from '../core/doc.ts';
+import { Room } from '../core/room.ts';
+import { textEdit, transform } from './text-edit.ts';
+import './room.css';
+
+export function setupRoom(pause: HTMLButtonElement, paused: () => boolean) {
+  const dialog = document.querySelector<HTMLDialogElement>('#room')!;
+  const toggle = document.querySelector<HTMLButtonElement>('#room-toggle')!;
+  const launch = document.querySelector<HTMLButtonElement>('#open-room')!;
+  const link = document.querySelector<HTMLAnchorElement>('#room-link')!;
+  const status = document.querySelector('#room-status')!;
+  const stats = document.querySelector('#room-stats')!;
+  const editor = document.createElement('textarea');
+  editor.id = 'room-text';
+  editor.spellcheck = false;
+  editor.maxLength = 4096;
+  editor.autocomplete = 'off';
+  let room: Room;
+  let channel: BroadcastChannel | undefined;
+  let timer: number | undefined;
+  let resume = false;
+  let composing = false;
+  let roomId = '';
+
+  function render() {
+    const { peers, confirmed, unconfirmed } = room.status(Date.now());
+    const message = !channel ? 'Disconnected · edits stay in this tab'
+      : !peers ? 'Waiting for another tab'
+      : confirmed ? 'Version counters match' : 'Exchanging edits…';
+    if (status.textContent !== message) status.textContent = message;
+    status.classList.toggle('confirmed', confirmed);
+    toggle.textContent = channel ? 'Disconnect' : 'Reconnect';
+    stats.textContent = `${peers} other tab${peers === 1 ? '' : 's'} · ${unconfirmed} local edits unconfirmed · ${room.received} remote edits applied`;
+  }
+
+  function disconnect() {
+    window.clearInterval(timer);
+    room.disconnect();
+    channel?.close();
+    channel = undefined;
+    render();
+  }
+
+  function connect() {
+    try {
+      const bus = new BroadcastChannel('tandem:' + roomId);
+      channel = bus;
+      bus.onmessage = event => {
+        // During composition, rely on the next vector exchange to catch up.
+        if (channel !== bus || composing) return;
+        try {
+          const changes = room.receive(event.data, Date.now());
+          if (changes.length) {
+            let start = editor.selectionStart, end = editor.selectionEnd;
+            const direction = editor.selectionDirection;
+            for (const change of changes) {
+              start = transform(start, change);
+              end = transform(end, change);
+            }
+            editor.value = room.doc.text();
+            editor.setSelectionRange(start, end, direction);
+          }
+          render();
+        } catch {
+          disconnect();
+          status.textContent = 'Incompatible edit received. Disconnected to preserve this copy.';
+        }
+      };
+      timer = window.setInterval(() => { room.pulse(); render(); }, 2000);
+      room.connect();
+      render();
+    } catch {
+      disconnect();
+      status.textContent = 'Tab sync is unavailable in this browser.';
+    }
+  }
+
+  function commit() {
+    if (composing) return;
+    const { start, removed, added } = textEdit(room.doc.text(), editor.value);
+    const ops: Op[] = [];
+    if (removed) ops.push(...room.doc.delete(start, removed));
+    if (added) ops.push(...room.doc.insert(start, added));
+    room.publish(ops);
+    render();
+  }
+  editor.oninput = commit;
+  editor.addEventListener('compositionstart', () => composing = true);
+  function finish() {
+    if (!composing) return;
+    composing = false;
+    commit();
+    room.pulse();
+  }
+  editor.addEventListener('compositionend', finish);
+  editor.addEventListener('blur', finish);
+  toggle.onclick = () => channel ? disconnect() : connect();
+
+  function open(id: string) {
+    if (dialog.open) return;
+    if (id !== roomId) {
+      roomId = id;
+      room = new Room(newReplicaId('tab'), message => channel?.postMessage(message));
+      editor.value = room.doc.text();
+      document.querySelector('#room-label')!.textContent = 'This tab · ' + room.doc.replica.slice(-6);
+      link.href = location.pathname + '#tabs/' + roomId;
+    }
+    document.querySelector('#room-editor')!.append(editor);
+    resume = !paused();
+    if (resume) pause.click();
+    dialog.showModal();
+    connect();
+  }
+  launch.onclick = () => open(roomId || crypto.randomUUID());
+  dialog.onclose = () => {
+    finish();
+    disconnect();
+    editor.remove();
+    if (resume && paused()) pause.click();
+    if (location.hash === '#tabs' || location.hash.startsWith('#tabs/')) history.replaceState(null, '', location.pathname + location.search);
+  };
+  const invited = /^#tabs\/([a-f0-9-]{36})$/.exec(location.hash);
+  if (invited) open(invited[1]);
+  else if (location.hash === '#tabs') launch.click();
+
+  // A page restored from the back/forward cache keeps its in-memory copy.
+  let reconnect = false;
+  window.addEventListener('pagehide', () => {
+    reconnect = Boolean(channel);
+    if (reconnect) disconnect();
+  });
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && reconnect && dialog.open) connect();
+  });
+}

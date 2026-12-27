@@ -17,6 +17,14 @@ The original run used a 1,000,000-edit synthetic trace on Node 24. Reproduce the
 
 The tests include a fuzz test that runs 2,000 random networks with up to 40% packet loss, duplicate packets, reordering and partitions, and checks that every replica ends up identical.
 
+## Two browser tabs
+
+The [tab experiment](../src/ui/room.ts) uses the same document engine as the simulation. Each new tab generates its own author ID. Both start from identical operations for a sample sentence. The second tab gets a room identifier in its URL fragment. Text stays in memory.
+
+[Room](../src/core/room.ts) sends local edits through BroadcastChannel. Tabs exchange version vectors on join, after applying new operations and every two seconds. Each peer resends just the missing operations. Disconnect closes the channel while keeping the local document editable. During IME composition the editor ignores incoming messages, then catches up through the next version exchange.
+
+The peer count reflects recent messages. Background tabs may be throttled. A local edit is unconfirmed until at least one peer reports its counter. Matching versions assume unique, honest author IDs. This is a same-origin demo with no authentication or durable storage. Use sample text only. Keep at least one connected copy open when refreshing another tab.
+
 ## Rejecting conflicting deliveries
 
 A duplicate is safe to ignore only if it describes the same edit. Two copies using the same author ID might both generate edit 1, one inserting a letter and the other deleting a character. Checking an ID against the visible tree misses deletes and buffered operations.
@@ -46,4 +54,4 @@ The [delivery-order test](../test/orders.test.ts) isolates a different problem. 
 - Deleted characters are kept forever (no garbage collection).
 - Replica ids have to be unique. If two copies use the same id it throws an error, so a new session should use `newReplicaId()`.
 - In a few edge cases a remote insert walks a long chain of characters, so that step isn't O(log n).
-- The network runs in a single browser tab. It has no server or persistent document storage.
+- The network simulator runs in one tab. The separate tab experiment works within a single browser profile and storage partition.

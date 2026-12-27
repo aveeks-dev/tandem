@@ -1,6 +1,6 @@
 # Tandem
 
-A TypeScript collaborative editor with three simulated replicas. Cut links, edit offline and watch the copies reconnect.
+A TypeScript collaborative editor. [Try two real tabs](https://tandem-seven-gilt.vercel.app/#tabs) in the same browser. Disconnect one, type in both and reconnect to merge. Edits live in memory.
 
 **[Can every copy agree on the wrong text?](https://tandem-seven-gilt.vercel.app/#orders/custom/3/1-1-1)** Three authors delete the same `b` in `abcde`. Deleting by position leaves `ae` in all six delivery orders. Tandem targets the original character by ID, leaving `acde`.
 
