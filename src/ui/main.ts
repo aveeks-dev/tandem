@@ -123,6 +123,14 @@ const pauseBtn = $<HTMLButtonElement>('#pause');
 pauseBtn.addEventListener('click', () => {
   state.paused = !state.paused;
   pauseBtn.textContent = state.paused ? 'Play' : 'Pause';
+  pauseBtn.setAttribute('aria-expanded', String(state.paused));
+  $('#packet-tools').hidden = !state.paused;
+  if (state.paused) {
+    state.effects = [];
+    for (const id of IDS) views[id].pulseUntil = 0;
+    packetNote.textContent = packetHint;
+  }
+  restartClock();
 });
 $('#heal').addEventListener('click', () => {
   state.net.healAll();
@@ -162,6 +170,63 @@ function setAlgoButtons() {
 function caption(html: string) {
   $('#caption').innerHTML = html;
 }
+
+const packetHint = 'Type in a copy and follow the packets. Once the queue is empty, send counters to repair gaps. Robots wait for Play.';
+const packetNote = $('#packet-note');
+const nextPacket = $<HTMLButtonElement>('#next-packet');
+const sendCounters = $<HTMLButtonElement>('#send-counters');
+
+function showQueue() {
+  const count = state.net.packets.length;
+  $('#queue-count').textContent = count + (count === 1 ? ' packet queued' : ' packets queued');
+  const focus = document.activeElement;
+  nextPacket.disabled = !count;
+  sendCounters.disabled = count > 0;
+  if (focus === sendCounters && count) nextPacket.focus({ preventScroll: true });
+  if (focus === nextPacket && !count) packetNote.focus({ preventScroll: true });
+}
+
+nextPacket.onclick = () => {
+  if (!state.paused || composing) return;
+  const net = state.net;
+  const sent = net.counters.sent;
+  const start = net.now;
+  const event = net.stepPacket();
+  if (!event) return;
+  // Manual deliveries advance packet timestamps, not scenario deadlines.
+  for (const waiter of waiters) waiter.at += net.now - start;
+  const { packet, changes, outcome } = event;
+  const { msg, from, to } = packet;
+  const name = (id: string) => PEOPLE[IDS.indexOf(id)].name;
+  const label = msg.kind === 'sync' ? 'counters' : msg.ops.length + (msg.ops.length === 1 ? ' operation' : ' operations');
+  if (changes.length) {
+    applyRemote(to, changes);
+    views[to].pulseUntil = 0;
+  }
+  const result = outcome === 'cut' ? 'Blocked by a cut link.'
+    : outcome === 'dropped' ? 'Lost in transit.'
+    : msg.kind === 'sync' ? (net.counters.sent > sent ? 'Repair queued.' : 'No missing edits to send.')
+    : changes.length ? 'Text updated.'
+    : 'Delivered without changing the text.';
+  const held = net.doc(to).pendingCount;
+  let summary = '';
+  if (!net.packets.length) {
+    const phase = agreement(IDS.map(id => net.doc(id))).phase;
+    summary = phase === 'agreed' ? ' All three copies agree.'
+      : phase === 'diverged' || phase === 'skipped' ? ' Check the replica histories below.'
+      : LINKS.some(([a,b]) => net.isCut(IDS[a], IDS[b])) ? ' Heal links, then send counters.'
+      : ' Send counters to check for gaps.';
+  }
+  packetNote.textContent = '#' + (packet.seq + 1) + ' · ' + name(from) + ' → ' + name(to) + ' · ' + label +
+    '. ' + result + (held ? ' ' + name(to) + ' has ' + held + ' pending.' : '') + summary;
+};
+
+sendCounters.onclick = () => {
+  if (!state.paused || state.net.packets.length || composing) return;
+  state.net.antiEntropy();
+  state.gossipRounds++;
+  packetNote.textContent = 'Each replica sent its counters to both peers. Deliver a report to check for missing edits.';
+};
 
 // ------------------------------------------------------------------ editors
 
@@ -230,6 +295,7 @@ function localEdit(id: string, next: string) {
   const doc = state.net.doc(id);
   const prev = doc.text();
   if (prev === next) return;
+  if (state.paused) packetNote.textContent = 'Local edit queued. Choose Next packet to follow it.';
   const { start: p, removed, added } = textEdit(prev, next);
   const bot = bots[id];
   if (bot) {
@@ -368,6 +434,7 @@ const ctx = canvas.getContext('2d')!;
 let W = 0;
 let H = 0;
 let stacked = false;
+let centers: number[] = [];
 
 function resizeCanvas() {
   const r = canvas.getBoundingClientRect();
@@ -378,6 +445,10 @@ function resizeCanvas() {
   canvas.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   stacked = W < 720;
+  centers = IDS.map(id => {
+    const rect = views[id].root.getBoundingClientRect();
+    return rect.left - r.left + rect.width / 2;
+  });
 }
 
 const linkBtns = LINKS.map(([a, b]) => {
@@ -415,9 +486,7 @@ function nodePos(i: number): { x: number; y: number } {
     ];
     return pts[i];
   }
-  const c = canvas.getBoundingClientRect();
-  const r = views[IDS[i]].root.getBoundingClientRect();
-  return { x: r.left - c.left + r.width / 2, y: H - 40 };
+  return { x: centers[i], y: H - 40 };
 }
 
 /** Control point for the curve of link a-b. */
@@ -845,6 +914,7 @@ function handleDelivery(d: Delivery, now: number) {
 }
 
 function reset(algo: Algo, opts: { chaos?: boolean; seedText?: string | null } = {}) {
+  if (state.paused) packetNote.textContent = packetHint;
   tracked = '';
   tracker.hidden = true;
   displayed = [];
@@ -900,7 +970,18 @@ function resumeLive() {
   cancelScenario();
   lastScenario = null;
   setSliders(DEFAULTS);
+  if (new URLSearchParams(location.search).get('lab') === 'repair') {
+  setSliders({ loss: 0, dup: 0 });
+  reset('tandem', { chaos: false, seedText: 'Let’s meet at noon.' });
+  pauseBtn.click();
+  state.net.isolate('alice', true);
+  refreshIsolation();
+  localEdit('alice', 'Let’s meet outside at noon.');
+  packetNote.textContent = 'Alice added “outside” while offline. Choose Next packet twice to see what reaches Bob and Carol.';
+  caption('After both packets are blocked, choose <strong>Heal links</strong>, then <strong>Send counters</strong>. Step through the six reports and two repairs until every copy says “outside”.');
+} else {
   reset('tandem', { chaos: !reducedMotion });
+}
   caption('Live again. Type in any box, or <strong>cut a link</strong> on the map.');
 }
 
@@ -1055,14 +1136,31 @@ function simulate(dt: number, now: number) {
 // A modal suspends the live simulation without changing the user's pause
 // setting. Hash navigation can switch dialogs before the old close event.
 const dialogs = [...document.querySelectorAll('dialog')];
+let pendingFrame: number | undefined;
+function suspended() {
+  return document.hidden || dialogs.some(dialog => dialog.open);
+}
+
+function scheduleFrame() {
+  if (pendingFrame === undefined && !suspended()) pendingFrame = requestAnimationFrame(frame);
+}
+
+function restartClock() {
+  if (pendingFrame !== undefined) cancelAnimationFrame(pendingFrame);
+  pendingFrame = undefined;
+  last = performance.now();
+  scheduleFrame();
+}
+
 function frame(now: number) {
-  const realDt = Math.min(1000, now - last);
+  pendingFrame = undefined;
+  if (suspended()) return;
+  const realDt = Math.max(0, Math.min(1000, now - last));
   last = now;
-  if (!dialogs.some(dialog => dialog.open)) {
-    if (!state.paused && composing === null) simulate(realDt * state.speed, now);
-    render(now);
-  }
-  requestAnimationFrame(frame);
+  if (!state.paused && composing === null) simulate(realDt * state.speed, now);
+  render(now);
+  if (!state.paused) scheduleFrame();
+  else showQueue();
 }
 
 function simulateStep(dt: number, now: number) {
@@ -1089,11 +1187,11 @@ function render(now: number) {
   for (const id of state.dirty) renderEditor(id);
   state.dirty.clear();
   draw(now);
-  if (now - lastStatus > 120) {
+  if (state.paused || now - lastStatus > 120) {
     lastStatus = now;
     renderStatus();
   }
-  if (state.treeDirty && now - lastTree > 300) {
+  if (state.treeDirty && (state.paused || now - lastTree > 300)) {
     lastTree = now;
     state.treeDirty = false;
     renderTree();
@@ -1120,13 +1218,35 @@ if (import.meta.env.DEV) {
 
 buildEditors();
 syncOutputs();
-reset('tandem', { chaos: !reducedMotion });
+if (new URLSearchParams(location.search).get('lab') === 'repair') {
+  setSliders({ loss: 0, dup: 0 });
+  reset('tandem', { chaos: false, seedText: 'Let’s meet at noon.' });
+  pauseBtn.click();
+  state.net.isolate('alice', true);
+  refreshIsolation();
+  localEdit('alice', 'Let’s meet outside at noon.');
+  packetNote.textContent = 'Alice added “outside” while offline. Choose Next packet twice to see what reaches Bob and Carol.';
+  caption('After both packets are blocked, choose <strong>Heal links</strong>, then <strong>Send counters</strong>. Step through the six reports and two repairs until every copy says “outside”.');
+} else {
+  reset('tandem', { chaos: !reducedMotion });
+}
 resizeCanvas();
 new ResizeObserver(() => {
   resizeCanvas();
   placeLinkButtons();
+  scheduleFrame();
 }).observe(canvas);
-requestAnimationFrame(frame);
+// Paused edits still need one paint. Hidden pages and modal experiments
+// have their own lifecycles and never need the simulator animation loop.
+for (const event of ['input', 'change', 'click', 'compositionend']) {
+  document.addEventListener(event, scheduleFrame);
+}
+canvas.addEventListener('mousemove', scheduleFrame);
+canvas.addEventListener('mouseleave', scheduleFrame);
+const visibility = new MutationObserver(restartClock);
+for (const dialog of dialogs) visibility.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+document.addEventListener('visibilitychange', restartClock);
+scheduleFrame();
 setupOrders();
 setupRoom();
 

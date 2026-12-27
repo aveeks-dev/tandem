@@ -834,3 +834,17 @@ h2 {
   #replay-states td[data-peer] { grid-column: 1 / -1; font-size: 14px; }
   #replay-states td[data-peer]::before { content: attr(data-peer); color: var(--muted); font-size: 12px; display: inline-block; width: 6ch; }
 }
+
+#packet-tools {
+  padding: 14px;
+  margin-top: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  font-size: 13px;
+}
+#packet-tools div { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#packet-tools button { min-height: 42px; }
+#packet-tools button:disabled { opacity: .55; cursor: default; }
+#packet-tools button:enabled, #queue-count { color: var(--bob); }
+#packet-note { color: #c0c8d3; line-height: 1.55; margin: 10px 0 0; }

@@ -288,3 +288,58 @@ test('frozen binary replay can follow a peer without editing the live document',
   await expect(page.locator('#review-step')).toBeDisabled();
   await expect(page.locator('#review-status')).toContainText('Type in the editor');
 });
+
+test('step through a partition and repair it without starting the clock', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  await page.goto('/');
+  await page.locator('#pause').click();
+  await page.locator('#reset').click();
+  await page.locator('.adjust').click();
+  for (const id of ['loss', 'dup']) await page.locator('#' + id).press('Home');
+  const queue = page.locator('#queue-count');
+  const next = page.locator('#next-packet');
+  const report = page.locator('#packet-note');
+  const replicas = page.locator('#replicas textarea');
+  await page.getByRole('button', { name: 'Go offline · Alice' }).click();
+  await replicas.first().fill('written while paused');
+  await expect(queue).toHaveText('2 packets queued');
+  await next.click();
+  await expect(report).toContainText('Blocked by a cut link');
+  await expect(queue).toHaveText('1 packet queued');
+  await next.press('Enter');
+  await expect(queue).toHaveText('0 packets queued');
+  await expect(replicas.nth(1)).toHaveValue('Three replicas, one document. ');
+  await page.locator('#heal').click();
+  await page.locator('#send-counters').click();
+  await expect(queue).toHaveText('6 packets queued');
+  await expect(next).toBeFocused();
+  let repairs = 0;
+  for (let i = 0; i < 8; i++) {
+    const prior = await report.textContent();
+    await next.press('Enter');
+    await expect(report).not.toHaveText(prior!);
+    if ((await report.textContent())!.includes('Repair queued')) repairs++;
+  }
+  expect(repairs).toBe(2);
+  await expect(queue).toHaveText('0 packets queued');
+  for (const copy of await replicas.all()) await expect(copy).toHaveValue('written while paused');
+  await expect(page.locator('#status')).toContainText('Converged');
+  await expect(page.locator('#pause')).toHaveText('Play');
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
+});
+
+test('the repair link starts with exactly two blocked copies of one edit', async ({ page }) => {
+  await page.goto('/?lab=repair');
+  const copies = page.locator('#replicas textarea');
+  await expect(page.locator('#queue-count')).toHaveText('2 packets queued');
+  await expect(copies.first()).toHaveValue('Let’s meet outside at noon.');
+  await expect(copies.last()).toHaveValue('Let’s meet at noon.');
+  for (let i = 0; i < 2; i++) await page.locator('#next-packet').click();
+  await expect(page.locator('#packet-note')).toBeFocused();
+  await page.locator('#heal').click();
+  await page.locator('#send-counters').click();
+  for (let i = 0; i < 8; i++) await page.locator('#next-packet').click();
+  await expect(page.locator('#status')).toContainText('Converged');
+  await expect(page.locator('#packet-note')).toContainText('All three copies agree.');
+  await expect(copies.last()).toHaveValue('Let’s meet outside at noon.');
+});

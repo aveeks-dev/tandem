@@ -108,10 +108,19 @@
         <div class="group toggles">
           <label class="switch"><input type="checkbox" id="chaos" checked /><span></span>Robot typists</label>
           <label class="switch"><input type="checkbox" id="gossip" checked /><span></span>Gossip repair</label>
-          <button id="pause" class="ghost">Pause</button>
+          <button id="pause" class="ghost" aria-controls="packet-tools" aria-expanded="false">Pause</button>
           <button id="heal" class="ghost">Heal links</button>
           <button id="reset" class="ghost">Reset</button>
         </div>
+      </section>
+
+      <section id="packet-tools" hidden aria-label="Paused network">
+        <div>
+          <button class="ghost" id="next-packet">Next packet</button>
+          <button class="ghost" id="send-counters">Send counters</button>
+          <span id="queue-count"></span>
+        </div>
+        <p id="packet-note" tabindex="-1" role="status"></p>
       </section>
 
       <p id="caption" class="caption" aria-live="polite">Three replicas are editing one document over a simulated network. Type in any box, or <strong>click a link</strong> on the map to cut it.</p>

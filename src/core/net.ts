@@ -47,6 +47,8 @@ export interface Packet {
   lost: boolean;
 }
 
+const deliveryOrder = (a: Packet, b: Packet) => a.deliverAt - b.deliverAt || a.seq - b.seq;
+
 export interface Delivery {
   packet: Packet;
   /** Why it did not arrive, if it did not. */
@@ -127,10 +129,22 @@ export class Network<D extends Replica<any> = Doc> {
     }
   }
 
+  /** Resolve exactly one packet, including when multiple deadlines tie. */
+  stepPacket(): Delivery | undefined {
+    if (!this.inFlight.length) return;
+    let first = 0;
+    for (let i = 1; i < this.inFlight.length; i++) {
+      if (deliveryOrder(this.inFlight[i], this.inFlight[first]) < 0) first = i;
+    }
+    const [packet] = this.inFlight.splice(first, 1);
+    this.now = Math.max(this.now, packet.deliverAt);
+    return this.deliver(packet);
+  }
+
   /** Move time forward and deliver what is due. */
   advance(dt: number): Delivery[] {
     this.now += dt;
-    const due = this.inFlight.filter((p) => p.deliverAt <= this.now).sort((a, b) => a.deliverAt - b.deliverAt || a.seq - b.seq);
+    const due = this.inFlight.filter((p) => p.deliverAt <= this.now).sort(deliveryOrder);
     if (due.length === 0) return [];
     const dueSet = new Set(due);
     this.inFlight = this.inFlight.filter((p) => !dueSet.has(p));

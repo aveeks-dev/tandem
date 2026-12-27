@@ -15,6 +15,12 @@ The replay encodes this tab’s applied operations in memory and decodes them in
 
 Consecutive operations by the same author and of the same kind form one step. Each tab can have a different path to the same result. The preview stays frozen until refreshed and is limited to 16,000 operations to bound reconstruction work.
 
+## Deliver one packet at a time
+
+[Start with Alice offline](https://tandem-seven-gilt.vercel.app/?lab=repair). Select **Next packet** twice. Both copies of her edit hit cut links. **Heal links** restores connectivity. **Send counters** queues six version reports. Bob and Carol each report a gap to Alice, who sends each a repair. Keep stepping until all three copies agree.
+
+The example disables random drops and duplicates. Arrival order still varies with latency. Each step processes one packet in deadline order, using send order to break ties. It advances network time without running robots, scheduled gossip or scenario timers. Pausing still allows local edits, link changes and explicit counter exchanges. The simulator stops requesting frames behind dialogs and in hidden tabs. Live tab synchronization runs independently.
+
 ## Follow a character
 
 Turn off **Robot typists** and reset the simulator. In **Inside the CRDT**, select the second dot. Take Alice offline and insert a character at the beginning of her copy. The same ID moves from position 2 to 3 on Alice alone. Delete the selected character and heal the links. After repair, all three copies retain its ID as a tombstone.
