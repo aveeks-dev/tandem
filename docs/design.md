@@ -37,6 +37,10 @@ The simulator can observe every author’s counter and compare it with the numbe
 
 The [delivery-order test](../test/orders.test.ts) isolates a different problem. All three authors start with `abcde`. Each can delete one of five letters or insert their own letter at one of six boundaries. The observer receives every batch exactly once. That gives 11³ combinations and six orders each, or 7,986 runs per algorithm. Comparing final strings across orders tests convergence. Checking which letters survived tests the effect of the edits.
 
+## Browser checks
+
+Use Node 24 and run `npm ci`, `npx playwright install --only-shell chromium`, `npm run build` and `npm run test:browser`. Playwright serves the production build on loopback port 4311. The suite opens real browser tabs to check merging, Japanese input composition, room isolation, shared experiment links and dialog navigation.
+
 ## Files
 
 - `src/core/doc.ts` - the CRDT

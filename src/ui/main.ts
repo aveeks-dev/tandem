@@ -973,11 +973,16 @@ function simulate(dt: number, now: number) {
   }
 }
 
+// A modal suspends the live simulation without changing the user's pause
+// setting. Hash navigation can switch dialogs before the old close event.
+const dialogs = [...document.querySelectorAll('dialog')];
 function frame(now: number) {
   const realDt = Math.min(1000, now - last);
   last = now;
-  if (!state.paused && composing === null) simulate(realDt * state.speed, now);
-  render(now);
+  if (!dialogs.some(dialog => dialog.open)) {
+    if (!state.paused && composing === null) simulate(realDt * state.speed, now);
+    render(now);
+  }
   requestAnimationFrame(frame);
 }
 
@@ -1043,8 +1048,8 @@ new ResizeObserver(() => {
   placeLinkButtons();
 }).observe(canvas);
 requestAnimationFrame(frame);
-setupOrders(pauseBtn, () => state.paused);
-setupRoom(pauseBtn, () => state.paused);
+setupOrders();
+setupRoom();
 
 const adjust = $<HTMLButtonElement>('.adjust');
 adjust.addEventListener('click', () => {

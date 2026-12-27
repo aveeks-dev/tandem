@@ -1,7 +1,7 @@
 import { authors, cases, explore, choices, customCase, parseOrderLink, presets } from '../core/orders.ts';
 import './orders.css';
 
-export function setupOrders(pause: HTMLButtonElement, paused: () => boolean) {
+export function setupOrders() {
   const dialog = document.querySelector<HTMLDialogElement>('#orders')!;
   const range = dialog.querySelector<HTMLInputElement>('#batch')!;
   const get = (id: string) => dialog.querySelector<HTMLElement>('#' + id)!;
@@ -11,7 +11,6 @@ export function setupOrders(pause: HTMLButtonElement, paused: () => boolean) {
   let scenario = cases[0];
   let runs = explore(scenario);
   let selected = 0;
-  let resume = false;
 
   function paint() {
     const step = range.valueAsNumber;
@@ -97,16 +96,13 @@ export function setupOrders(pause: HTMLButtonElement, paused: () => boolean) {
   range.oninput = paint;
   function open(index = selected, step = 3) {
     if (!dialog.open) {
-      resume = !paused();
-      if (resume) pause.click();
       dialog.showModal();
     }
     select(index, step);
   }
   document.getElementById('compare')!.onclick = () => open();
   dialog.onclose = () => {
-    if (resume && paused()) pause.click();
-    if (location.hash.startsWith('#orders')) history.replaceState(null, '', location.pathname + location.search);
+    if (!dialog.open && location.hash.startsWith('#orders')) history.replaceState(null, '', location.pathname + location.search);
   };
   function navigate() {
     const parsed = parseOrderLink(location.hash);

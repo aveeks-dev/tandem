@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "noUnusedLocals": true
   },
-  "include": ["src", "test", "bench"]
+  "include": ["src", "test", "bench", "browser", "playwright.config.ts"]
 }

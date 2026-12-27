@@ -3,7 +3,7 @@ import { Room } from '../core/room.ts';
 import { textEdit, transform } from './text-edit.ts';
 import './room.css';
 
-export function setupRoom(pause: HTMLButtonElement, paused: () => boolean) {
+export function setupRoom() {
   const dialog = document.querySelector<HTMLDialogElement>('#room')!;
   const toggle = document.querySelector<HTMLButtonElement>('#room-toggle')!;
   const launch = document.querySelector<HTMLButtonElement>('#open-room')!;
@@ -18,9 +18,10 @@ export function setupRoom(pause: HTMLButtonElement, paused: () => boolean) {
   let room: Room;
   let channel: BroadcastChannel | undefined;
   let timer: number | undefined;
-  let resume = false;
   let composing = false;
   let roomId = '';
+  // Keep each draft separate when navigating between invitations in one tab.
+  const rooms = new Map<string, Room>();
 
   function render() {
     const { peers, confirmed, unconfirmed } = room.status(Date.now());
@@ -97,31 +98,41 @@ export function setupRoom(pause: HTMLButtonElement, paused: () => boolean) {
   toggle.onclick = () => channel ? disconnect() : connect();
 
   function open(id: string) {
-    if (dialog.open) return;
+    if (dialog.open && id === roomId) return;
+    if (roomId) {
+      finish();
+      disconnect();
+    }
     if (id !== roomId) {
       roomId = id;
-      room = new Room(newReplicaId('tab'), message => channel?.postMessage(message));
+      room = rooms.get(id) ?? new Room(newReplicaId('tab'), message => {
+        if (id === roomId) channel?.postMessage(message);
+      });
+      rooms.set(id, room);
       editor.value = room.doc.text();
       document.querySelector('#room-label')!.textContent = 'This tab · ' + room.doc.replica.slice(-6);
       link.href = location.pathname + '#tabs/' + roomId;
     }
     document.querySelector('#room-editor')!.append(editor);
-    resume = !paused();
-    if (resume) pause.click();
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     connect();
   }
   launch.onclick = () => open(roomId || crypto.randomUUID());
   dialog.onclose = () => {
+    if (dialog.open) return;
     finish();
     disconnect();
     editor.remove();
-    if (resume && paused()) pause.click();
     if (location.hash === '#tabs' || location.hash.startsWith('#tabs/')) history.replaceState(null, '', location.pathname + location.search);
   };
-  const invited = /^#tabs\/([a-f0-9-]{36})$/.exec(location.hash);
-  if (invited) open(invited[1]);
-  else if (location.hash === '#tabs') launch.click();
+  function navigate() {
+    const invited = /^#tabs\/([a-f0-9-]{36})$/.exec(location.hash);
+    if (invited) open(invited[1]);
+    else if (location.hash === '#tabs') launch.click();
+    else if (dialog.open) dialog.close();
+  }
+  navigate();
+  window.addEventListener('hashchange', navigate);
 
   // A page restored from the back/forward cache keeps its in-memory copy.
   let reconnect = false;

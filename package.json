@@ -8,9 +8,11 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "node --test \"test/**/*.test.ts\"",
+    "test:browser": "playwright test",
     "bench": "node bench/bench.ts"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@types/node": "^22.20.8",
     "typescript": "^5.8.3",
     "vite": "^6.3.5"
