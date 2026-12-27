@@ -268,3 +268,23 @@ test('a real peer repairs a skipped edit through a heartbeat and confirms receip
   await expect(result).toContainText('Connect two tabs');
   await peer.close();
 });
+
+test('frozen binary replay can follow a peer without editing the live document', async ({ page }) => {
+  await page.goto('/#tabs');
+  const peer = await openPeer(page);
+  await page.locator('#room-history summary').click();
+  await expect(page.locator('#review-text')).toHaveText('Let’s meet at noon.');
+  await peer.locator('#room-text').fill('東京 🍎');
+  await expect(page.locator('#review-refresh')).toBeEnabled();
+  await expect(page.locator('#review-text')).toHaveText('Let’s meet at noon.');
+  await page.locator('#review-refresh').click();
+  await expect(page.locator('#review-text')).toHaveText('東京 🍎');
+  await expect(page.locator('#review-label')).toContainText('Tab ');
+  await page.locator('#review-step').press('Home');
+  await expect(page.locator('#review-text')).toHaveText('Let’s meet at noon.');
+  await expect(page.locator('#room-text')).toHaveValue('東京 🍎');
+  await expect(peer.locator('#room-text')).toHaveValue('東京 🍎');
+  await page.evaluate(() => location.hash = '#tabs/' + crypto.randomUUID());
+  await expect(page.locator('#review-step')).toBeDisabled();
+  await expect(page.locator('#review-status')).toContainText('Type in the editor');
+});

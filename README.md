@@ -1,6 +1,6 @@
 # Tandem
 
-A TypeScript collaborative editor. [Try two real tabs](https://tandem-seven-gilt.vercel.app/#tabs) in the same browser. Disconnect one, type in both and reconnect to merge. Or choose **Test a lost edit** to watch a missing change get repaired. Edits live in memory.
+A TypeScript collaborative editor. [Try two real tabs](https://tandem-seven-gilt.vercel.app/#tabs) in the same browser. Disconnect one, type in both and reconnect to merge. Or choose **Test a lost edit** to watch a missing change get repaired. Replay either tab’s edits to compare binary and JSON history sizes. Edits live in memory.
 
 **[Can every copy agree on the wrong text?](https://tandem-seven-gilt.vercel.app/#orders/custom/3/1-1-1)** Three authors delete the same `b` in `abcde`. Deleting by position leaves `ae` in all six delivery orders. Tandem targets the original character by ID, leaving `acde`.
 

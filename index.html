@@ -46,6 +46,18 @@
         </div>
         <p>Underlined counts trail the highest report. A local operation is confirmed when one other tab reports it. The starting sentence is excluded.</p>
       </details>
+      <details id="room-history">
+        <summary>Replay this tab’s edits</summary>
+        <p>Explore a frozen copy while the editor stays live. Each step groups consecutive inserts or deletes by one author. Tombstones are deleted units kept in the tree.</p>
+        <div id="review-body" hidden>
+          <p id="review-size"></p>
+          <label for="review-step" id="review-label"></label>
+          <input type="range" min="1" id="review-step">
+          <pre id="review-text" tabindex="0" aria-label="Text at this step"></pre>
+        </div>
+        <p id="review-status" role="status"></p>
+        <button class="ghost" id="review-refresh">Refresh replay</button>
+      </details>
       <p class="room-fine">Same browser and site only. Each tab keeps its own copy in memory. Closing the panel pauses sync. If you chose Disconnect, only Reconnect resumes sharing. Refreshing loses unshared edits. Use sample text only.</p>
     </dialog>
 

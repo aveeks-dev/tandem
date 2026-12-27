@@ -5,7 +5,15 @@ Each character gets a unique id and is stored in a tree, based on the Fugue algo
 - Edits that arrive before the edit they depend on wait in a buffer until it shows up.
 - Lost messages get fixed by gossip. Replicas swap version vectors and resend whatever the other one is missing.
 - The order of characters is kept in a chunked list with a Fenwick tree on top, so finding a position takes O(log n) instead of walking the whole tree.
-- Edit history is saved in a small binary format that packs runs of typing together. It's about 1.5 bytes per edit, versus 86 as JSON.
+- The binary codec packs runs of typing together. The benchmark averages about 1.5 bytes per edit, versus 86 as JSON.
+
+## Replay your own edits
+
+In [two tabs](https://tandem-seven-gilt.vercel.app/#tabs), replace the starting sentence, then open **Replay this tab’s edits**. Move back one step to see what was deleted before the replacement arrived. Tombstones count deleted UTF-16 units still referenced by the tree.
+
+The replay encodes this tab’s applied operations in memory and decodes them into a fresh document. It checks the visible text, operation count and empty dependency queue before showing the result. These sizes measure the same history in two formats. The live channel sends structured messages.
+
+Consecutive operations by the same author and of the same kind form one step. Each tab can have a different path to the same result. The preview stays frozen until refreshed and is limited to 16,000 operations to bound reconstruction work.
 
 ## Follow a character
 

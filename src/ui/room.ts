@@ -1,3 +1,4 @@
+import { review } from '../core/review.ts';
 import { newReplicaId, type Op } from '../core/doc.ts';
 import { Room } from '../core/room.ts';
 import { textEdit, transform } from './text-edit.ts';
@@ -109,7 +110,67 @@ export function setupRoom() {
     if (room.recovery().phase === 'armed') editor.focus();
   };
 
+  const historyPanel = dialog.querySelector<HTMLDetailsElement>('#room-history')!;
+  const step = dialog.querySelector<HTMLInputElement>('#review-step')!;
+  const notice = dialog.querySelector('#review-status')!;
+  const body = dialog.querySelector<HTMLElement>('#review-body')!;
+  const refresh = dialog.querySelector<HTMLButtonElement>('#review-refresh')!;
+  let snapshot: ReturnType<typeof review> = null;
+
+  function showStep() {
+    if (!snapshot) return;
+    const run = snapshot.at(step.valueAsNumber);
+    const author = run.author === 'starter' ? 'Starting text'
+      : run.author === room.doc.replica ? 'You' : 'Tab ' + run.author.slice(-6);
+    const count = run.end - run.start;
+    const label = 'Step ' + step.value + ' of ' + snapshot.length + ' · ' + author +
+      ' · ' + count + ' ' + run.action + (count === 1 ? '' : 's') + ' · ' + run.deleted + ' tombstone' + (run.deleted === 1 ? '' : 's');
+    dialog.querySelector('#review-label')!.textContent = label;
+    step.setAttribute('aria-valuetext', label);
+    dialog.querySelector('#review-text')!.textContent = run.text || '(empty document)';
+  }
+
+  function capture() {
+    snapshot = null;
+    body.hidden = true;
+    refresh.disabled = true;
+    if (!historyPanel.open || !dialog.open) return;
+    try {
+      snapshot = review(room.doc);
+    } catch {
+      notice.textContent = 'Replay verification failed. The editor is unchanged.';
+      return;
+    }
+    if (!snapshot) {
+      notice.textContent = 'Replay is limited to 16,000 operations. Editing still works.';
+      return;
+    }
+    body.hidden = false;
+    step.max = String(snapshot.length);
+    step.value = step.max;
+    step.disabled = snapshot.length === 1;
+    const fmt = (n: number) => n.toLocaleString('en-US');
+    dialog.querySelector('#review-size')!.textContent =
+      'Rebuilt and verified · ' + fmt(snapshot.operations) + ' operations · ' +
+      fmt(snapshot.binary) + ' bytes in Tandem’s binary format vs ' + fmt(snapshot.json) + ' in JSON.';
+    showStep();
+    updateNotice();
+  }
+
+  function updateNotice() {
+    if (!snapshot) return;
+    const extra = room.doc.appliedCount - snapshot.operations;
+    refresh.disabled = !extra;
+    const message = extra ? extra + ' newer operation' + (extra === 1 ? '' : 's') + ' in the editor.'
+      : snapshot.length === 1 ? 'Type in the editor to add a step.' : 'Replay is up to date.';
+    if (notice.textContent !== message) notice.textContent = message;
+  }
+  historyPanel.ontoggle = capture;
+  refresh.onclick = capture;
+  step.oninput = showStep;
+
   function render() {
+    updateNotice();
     const now = Date.now();
     const { peers, confirmed, unconfirmed } = room.status(now);
     const message = !channel ? offline.get(room) ?? 'Disconnected · edits stay in this tab'
@@ -215,6 +276,7 @@ export function setupRoom() {
     }
     document.querySelector('#room-editor')!.append(editor);
     if (!dialog.open) dialog.showModal();
+    capture();
     connect();
   }
   launch.onclick = () => open(roomId || crypto.randomUUID());
@@ -223,6 +285,7 @@ export function setupRoom() {
     finish();
     disconnect();
     editor.remove();
+    capture();
     if (location.hash === '#tabs' || location.hash.startsWith('#tabs/')) history.replaceState(null, '', location.pathname + location.search);
   };
   function navigate() {
