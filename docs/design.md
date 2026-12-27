@@ -13,6 +13,8 @@ Turn off **Robot typists** and reset the simulator. In **Inside the CRDT**, sele
 
 The tree draws up to 600 nodes. The position readout looks up the selected ID directly in each document, even beyond the drawing limit. “Not applied” means the insertion is absent or still waiting for a dependency. Positions are one-based UTF-16 units, so a single emoji can occupy two nodes.
 
+[Replay two offline phrases](https://tandem-seven-gilt.vercel.app/?trace=meeting&step=2#packet-replay) to follow the same idea in a fixed example. Packet replay uses zero-based indices to match the insertion API. Bob’s “a” starts at index 11. Choose **Next** twice. Alice’s “outside ” moves it to index 19 on both copies. Its ID stays `1@bob` and its parent stays `12@seed`, the “t” in “today”. The [replay](../src/core/replay.ts) reads both documents at every step. A link saves the scenario, step and selected character.
+
 ## What happens when edits arrive backwards?
 
 A reversed batch from one author can be validated and applied in counter order. With 20,000 edits that takes 20,000 readiness checks. Send each edit separately in reverse order and 19,999 must first wait for a predecessor. The first edit unlocks the chain for a total of 39,999 checks.

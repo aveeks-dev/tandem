@@ -803,3 +803,34 @@ h2 {
   text-align: center;
 }
 #track-copies strong { display: block; color: var(--fg); }
+
+.replay-inspector {
+  display: flex;
+  gap: .7rem 1.25rem;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 14px 0;
+  border-block: 1px solid var(--line);
+  font-size: 13px;
+}
+.replay-inspector select {
+  color: var(--fg);
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  font: inherit;
+  padding: .4rem;
+  max-width: 100%;
+}
+.packet-replay mark { background: var(--carol); color: var(--bg); white-space: pre; }
+#replay-position { color: var(--muted); text-wrap: balance; }
+@media (max-width: 740px) {
+  .packet-replay .tbl { display: block; }
+  .packet-replay .tbl thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
+  #replay-states { display: block; }
+  #replay-states tr { display: grid; grid-template-columns: 1fr auto; border-top: 1px solid var(--line-2); padding: 6px 0; }
+  #replay-states :is(th,td) { border: none; padding: 5px 0; }
+  #replay-states td:last-child { grid-row: 1; grid-column: 2; font-size: 13px; }
+  #replay-states td[data-peer] { grid-column: 1 / -1; font-size: 14px; }
+  #replay-states td[data-peer]::before { content: attr(data-peer); color: var(--muted); font-size: 12px; display: inline-block; width: 6ch; }
+}

@@ -223,3 +223,23 @@ test('an unavailable transport keeps the draft local until a deliberate retry', 
   const peer = await openPeer(page);
   await expect(peer.locator('#room-text')).toHaveValue('My offline draft');
 });
+
+test('track a letter across an offline phrase merge and share a precise frame', async ({ page }) => {
+  await page.goto('/?trace=meeting&step=2#packet-replay');
+  const status = page.locator('#replay-position');
+  await expect(status).toContainText('Alice absent · Bob index 11');
+  await page.locator('#replay-next').click();
+  await expect(status).toContainText('Alice absent · Bob index 19');
+  await page.locator('#replay-next').click();
+  await expect(status).toContainText('Alice index 19 · Bob index 19');
+  await expect(page.locator('#replay-states mark')).toHaveText(['a', 'a']);
+  await page.locator('#replay-character').selectOption('1@alice');
+  await page.goto((await page.locator('#replay-link').getAttribute('href'))!);
+  await expect(page.locator('#replay-states mark')).toHaveText(['o', 'o']);
+  await expect(status).toContainText('Alice index 11 · Bob index 11');
+  await page.setViewportSize({ width: 320, height: 700 });
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBe(320);
+  await page.locator('#replay-scenario').selectOption('dependency');
+  await expect(page.locator('#replay-step')).toHaveValue('0');
+  await expect(page.locator('#replay-character option')).toHaveCount(2);
+});
