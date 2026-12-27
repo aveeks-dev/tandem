@@ -25,6 +25,10 @@ export function setupRoom() {
   // Keep each draft separate when navigating between invitations in one tab.
   const rooms = new Map<string, Room>();
 
+  // Closing a panel temporarily suspends sync. An explicit disconnect or
+  // transport error must survive navigation until this room is reconnected.
+  const offline = new WeakMap<Room, string>();
+
   let lastSnapshot = '';
   function renderVersions(now: number) {
     if (!versions.open) return;
@@ -69,7 +73,7 @@ export function setupRoom() {
   function render() {
     const now = Date.now();
     const { peers, confirmed, unconfirmed } = room.status(now);
-    const message = !channel ? 'Disconnected · edits stay in this tab'
+    const message = !channel ? offline.get(room) ?? 'Disconnected · edits stay in this tab'
       : !peers ? 'Waiting for another tab'
       : confirmed ? 'Version counters match' : 'Exchanging edits…';
     if (status.textContent !== message) status.textContent = message;
@@ -79,7 +83,8 @@ export function setupRoom() {
     renderVersions(now);
   }
 
-  function disconnect() {
+  function disconnect(reason?: string) {
+    if (reason) offline.set(room, reason);
     window.clearInterval(timer);
     room.disconnect();
     channel?.close();
@@ -88,6 +93,11 @@ export function setupRoom() {
   }
 
   function connect() {
+    if (channel) return;
+    if (offline.has(room)) {
+      render();
+      return;
+    }
     try {
       const bus = new BroadcastChannel('tandem:' + roomId);
       channel = bus;
@@ -108,16 +118,14 @@ export function setupRoom() {
           }
           render();
         } catch {
-          disconnect();
-          status.textContent = 'Incompatible edit received. Disconnected to preserve this copy.';
+          disconnect('Incompatible edit received. Disconnected to preserve this copy.');
         }
       };
       timer = window.setInterval(() => { room.pulse(); render(); }, 2000);
       room.connect();
       render();
     } catch {
-      disconnect();
-      status.textContent = 'Tab sync is unavailable in this browser.';
+      disconnect('Tab sync is unavailable in this browser. Edits stay in this tab.');
     }
   }
 
@@ -140,7 +148,14 @@ export function setupRoom() {
   }
   editor.addEventListener('compositionend', finish);
   editor.addEventListener('blur', finish);
-  toggle.onclick = () => channel ? disconnect() : connect();
+  toggle.onclick = () => {
+    if (channel) {
+      disconnect('Disconnected · edits stay here until you reconnect');
+    } else {
+      offline.delete(room);
+      connect();
+    }
+  };
 
   function open(id: string) {
     if (dialog.open && id === roomId) return;
@@ -180,12 +195,13 @@ export function setupRoom() {
   window.addEventListener('hashchange', navigate);
 
   // A page restored from the back/forward cache keeps its in-memory copy.
-  let reconnect = false;
+  let suspended: Room | undefined;
   window.addEventListener('pagehide', () => {
-    reconnect = Boolean(channel);
-    if (reconnect) disconnect();
+    suspended = channel ? room : undefined;
+    if (suspended) disconnect();
   });
   window.addEventListener('pageshow', event => {
-    if (event.persisted && reconnect && dialog.open) connect();
+    if (event.persisted && suspended === room && dialog.open) connect();
+    suspended = undefined;
   });
 }

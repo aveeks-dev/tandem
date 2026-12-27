@@ -152,3 +152,74 @@ test('track one character as its position shifts and a deletion reaches other re
   await page.locator('[data-algo="naive"]').first().click();
   await expect(page.locator('#tracker')).toBeHidden();
 });
+
+test('manual disconnect survives closing, switching rooms and restoring the page', async ({ page }) => {
+  const first = '/#tabs/00000000-0000-4000-8000-000000000011';
+  const second = '/#tabs/00000000-0000-4000-8000-000000000012';
+  await page.goto(first);
+  const peer = await openPeer(page);
+  const editor = page.locator('#room-text');
+  const remote = peer.locator('#room-text');
+  const toggle = page.locator('#room-toggle');
+  await editor.fill('Shared');
+  await expect(remote).toHaveValue('Shared');
+  await toggle.click();
+  await editor.fill('Local Shared');
+  await remote.fill('Shared remote');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#room')).not.toBeVisible();
+  await page.locator('#open-room').click();
+  await expect(toggle).toHaveText('Reconnect');
+  await expect(editor).toHaveValue('Local Shared');
+  await page.goto(second);
+  await expect(toggle).toHaveText('Disconnect');
+  await page.goto(first);
+  await expect(toggle).toHaveText('Reconnect');
+  await page.evaluate(() => {
+    for (const type of ['pagehide', 'pageshow']) {
+      dispatchEvent(new PageTransitionEvent(type, { persisted: true }));
+    }
+  });
+  await expect(toggle).toHaveText('Reconnect');
+  await expect(remote).toHaveValue('Shared remote');
+  await expect(editor).toHaveValue('Local Shared');
+  await toggle.click();
+  for (const tab of [page, peer]) {
+    await expect(tab.locator('#room-text')).toHaveValue('Local Shared remote');
+    await expect(tab.locator('#room-status')).toHaveText('Version counters match');
+  }
+});
+
+test('restoring a connected panel repairs edits missed during page suspension', async ({ page }) => {
+  await page.goto('/#tabs');
+  const peer = await openPeer(page);
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+  await expect(peer.locator('#room-status')).toHaveText('Waiting for another tab');
+  await peer.locator('#room-text').fill('Changed while suspended');
+  await expect(page.locator('#room-text')).toHaveValue('Let’s meet at noon.');
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+  await expect(page.locator('#room-text')).toHaveValue('Changed while suspended');
+  await expect(peer.locator('#room-status')).toHaveText('Version counters match');
+});
+
+test('an unavailable transport keeps the draft local until a deliberate retry', async ({ page }) => {
+  await page.addInitScript(() => {
+    const transport = window.BroadcastChannel;
+    Object.defineProperty(window, 'BroadcastChannel', { configurable: true, value: undefined });
+    window.addEventListener('restore-channel', () => {
+      Object.defineProperty(window, 'BroadcastChannel', { value: transport });
+    });
+  });
+  await page.goto('/#tabs');
+  const status = page.locator('#room-status');
+  await expect(status).toContainText('unavailable');
+  await page.locator('#room-text').fill('My offline draft');
+  await expect(status).toContainText('unavailable');
+  await page.evaluate(() => dispatchEvent(new Event('restore-channel')));
+  await page.keyboard.press('Escape');
+  await page.locator('#open-room').click();
+  await expect(status).toContainText('unavailable');
+  await page.locator('#room-toggle').click();
+  const peer = await openPeer(page);
+  await expect(peer.locator('#room-text')).toHaveValue('My offline draft');
+});
