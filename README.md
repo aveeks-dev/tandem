@@ -8,6 +8,8 @@ Choose **Double delete** and drag the slider. The left column deletes by positio
 
 In the simulator, type in any replica, cut a link, or drop packets. Reconnect with gossip repair enabled to exchange missing edits.
 
+[Replay an out-of-order packet](https://tandem-seven-gilt.vercel.app/?trace=dependency&step=3#packet-replay). Bob receives B before A. Press **Next** to see why one algorithm recovers and the other loses a letter.
+
 ## How it works
 
 Each character gets a unique id and is stored in a tree, based on the Fugue algorithm (Weidner and Kleppmann, 2023). The document is an in-order walk of the tree, and siblings are sorted by id, so any two replicas with the same set of characters show the same text no matter what order the edits arrived in. When two people type at the same spot at the same time, their words don't get mixed together letter by letter.
