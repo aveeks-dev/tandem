@@ -23,9 +23,9 @@
 #room-status.confirmed { color: var(--good); }
 #room-stats, .room-fine { font-size: 12px; line-height: 1.6; }
 .room-fine { border-top: 1px solid var(--line-2); padding-top: 14px; margin: 20px 0 0; }
-#room-loss, #room-versions { margin-top: 10px; font-size: 12px; }
-#room-loss summary, #room-versions summary { color: var(--bob); cursor: pointer; padding: 12px 0; }
-#room-loss p, #room-versions p { margin: 4px 0 10px; line-height: 1.6; }
+#room-letters, #room-loss, #room-versions { margin-top: 10px; font-size: 12px; }
+#room-letters summary, #room-loss summary, #room-versions summary { color: var(--bob); cursor: pointer; padding: 12px 0; }
+#room-letters p, #room-loss p, #room-versions p { margin: 4px 0 10px; line-height: 1.6; }
 .version-scroll { overflow: auto; max-height: 220px; margin-bottom: 12px; }
 #room-versions table { border-spacing: 0; width: 100%; font-variant-numeric: tabular-nums; }
 #room-versions th, #room-versions td {
@@ -53,3 +53,10 @@
   border-radius: 8px; background: var(--bg);
 }
 #review-refresh:disabled { opacity: .55; cursor: default; }
+
+#room-letters { border-top: 1px solid var(--line-2); }
+.letter-picks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 8px; margin: 12px 0; }
+.letter-picks button { text-align: left; padding: 12px; white-space: normal; }
+.letter-picks span { display: block; margin-top: 4px; font: 12px/1.5 var(--mono); color: var(--carol); }
+.letter-picks button:disabled { cursor: default; color: var(--muted); }
+.letter-picks button:disabled span { color: #c0c8d3; }

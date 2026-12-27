@@ -44,3 +44,26 @@ test('robot deletions expand either edge and baseline authors match textarea off
   b.insert(2, 'B');
   assert.deepEqual(b.authors(), ['alice','alice','bob']);
 });
+
+test('the post-edit caret distinguishes every identical occurrence and gap', () => {
+  for (const unit of ['o', ' ', '\n', '🍎', 'ab', 'に']) {
+    for (let count = 1; count <= 12; count++) {
+      const from = '[' + unit.repeat(count) + ']';
+      const longer = '[' + unit.repeat(count + 1) + ']';
+      for (let i = 0; i <= count; i++) {
+        const start = 1 + i * unit.length;
+        assert.deepEqual(textEdit(longer, from, start), { start, removed: unit.length, added: '' });
+        assert.deepEqual(textEdit(from, longer, start + unit.length), { start, removed: 0, added: unit });
+      }
+    }
+  }
+});
+
+test('a stale or invalid caret cannot split a surrogate pair or change the result', () => {
+  for (const caret of [NaN, -1, 1, 1.5, 99, Infinity]) {
+    assert.deepEqual(textEdit('🍎🍎', '🍎', caret), { start: 2, removed: 2, added: '' });
+    assert.deepEqual(textEdit('🍎', '🍎🍎', caret), { start: 2, removed: 0, added: '🍎' });
+    assert.deepEqual(textEdit('book', 'books', caret), { start: 4, removed: 0, added: 's' });
+    assert.deepEqual(textEdit('book', 'brick', caret), { start: 1, removed: 2, added: 'ric' });
+  }
+});

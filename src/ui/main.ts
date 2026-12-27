@@ -287,6 +287,10 @@ function buildEditors() {
       iso: root.querySelector('.iso')!,
       pulseUntil: 0,
     };
+    const commitInput = () => {
+      const { value, selectionStart, selectionEnd } = view.ta;
+      localEdit(p.id, value, selectionStart === selectionEnd ? selectionEnd : undefined);
+    };
     view.ta.addEventListener('compositionstart', () => {
       composing = p.id;
       root.classList.add('composing');
@@ -295,12 +299,12 @@ function buildEditors() {
       if (composing !== p.id) return;
       composing = null;
       root.classList.remove('composing');
-      localEdit(p.id, view.ta.value);
+      commitInput();
     };
     view.ta.addEventListener('compositionend', finishComposition);
     view.ta.addEventListener('blur', finishComposition);
     view.ta.addEventListener('input', () => {
-      if (composing !== p.id) localEdit(p.id, view.ta.value);
+      if (composing !== p.id) commitInput();
     });
     view.ta.addEventListener('scroll', () => (view.back.scrollTop = view.ta.scrollTop));
     view.iso.addEventListener('click', () => {
@@ -312,12 +316,12 @@ function buildEditors() {
 }
 
 /** Turn whatever the textarea now holds into CRDT ops by diffing. */
-function localEdit(id: string, next: string) {
+function localEdit(id: string, next: string, caret?: number) {
   const doc = state.net.doc(id);
   const prev = doc.text();
   if (prev === next) return;
   if (state.paused) packetNote.textContent = 'Local edit queued. Choose Next packet to follow it.';
-  const { start: p, removed, added } = textEdit(prev, next);
+  const { start: p, removed, added } = textEdit(prev, next, caret);
   const bot = bots[id];
   if (bot) {
     if (removed) bot.cursor = transform(bot.cursor, { kind: 'delete', index: p, length: removed, by: id });

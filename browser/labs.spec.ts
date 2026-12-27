@@ -381,3 +381,66 @@ test('a late repair arrives after Carol has already filled the gap', async ({ pa
   await expect(rows).toHaveCount(0);
   await expect(page.locator('#packet-history')).toBeHidden();
 });
+
+test('offline deletion targets the intended repeated letter in each tab', async ({ page }) => {
+  await page.goto('/#tabs');
+  const local = page.locator('#room-text');
+  await local.fill('book');
+  const peer = await openPeer(page);
+  const other = peer.locator('#room-text');
+  await expect(other).toHaveValue('book');
+  await peer.locator('#room-toggle').click();
+  // Both copies become "bok", but they removed different o's.
+  await page.bringToFront();
+  await local.focus();
+  await local.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(1, 1));
+  await local.press('Delete');
+  await peer.bringToFront();
+  await other.focus();
+  await other.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
+  await other.press('Backspace');
+  for (const copy of [local, other]) await expect(copy).toHaveValue('bok');
+  await peer.locator('#room-toggle').click();
+  await expect(page.locator('#room-status')).toHaveText('Version counters match');
+  for (const copy of [local, other]) await expect(copy).toHaveValue('bk', { timeout: 3000 });
+});
+
+test('letter picks follow the original IDs through a moved prefix and offline deletes', async ({ page }) => {
+  await page.goto('/#tabs');
+  const peer = await openPeer(page);
+  for (const tab of [page, peer]) await tab.locator('#room-letters summary').click();
+  await page.locator('#room-text').fill('🍊 Let’s meet at noon.');
+  await expect(peer.locator('.letter-picks button').first()).toContainText('position 19');
+  await peer.locator('#room-toggle').click();
+  for (const [i, tab] of [page, peer].entries()) {
+    await tab.bringToFront();
+    await tab.locator('.letter-picks button').nth(i).click();
+    await expect(tab.locator('#room-text')).toBeFocused();
+    await tab.keyboard.press('Backspace');
+    await expect(tab.locator('#room-text')).toHaveValue('🍊 Let’s meet at non.');
+    await expect(tab.locator('.letter-picks button').nth(i)).toBeDisabled();
+    await expect(tab.locator('.letter-picks button').nth(1-i)).toBeEnabled();
+  }
+  await peer.locator('#room-toggle').click();
+  for (const tab of [page, peer]) {
+    await expect(tab.locator('#room-text')).toHaveValue('🍊 Let’s meet at nn.');
+    await expect(tab.locator('#letter-result')).toContainText('Both original IDs were deleted.');
+  }
+  await page.locator('#room-text').fill('🍊 Let’s meet at noon.');
+  await expect(peer.locator('#room-text')).toHaveValue('🍊 Let’s meet at noon.');
+  await expect(peer.locator('.letter-picks button:disabled')).toHaveCount(2);
+});
+
+test('Back returns to the original private draft created from the generic tabs link', async ({ page }) => {
+  await page.goto('/#tabs');
+  const editor = page.locator('#room-text');
+  await page.locator('#room-toggle').click();
+  await editor.fill('Private draft');
+  const invitation = await page.locator('#room-link').getAttribute('href');
+  expect(new URL(invitation!, page.url()).hash).toBe(new URL(page.url()).hash);
+  await page.evaluate(() => location.hash = '#tabs/' + crypto.randomUUID());
+  await expect(editor).toHaveValue('Let’s meet at noon.');
+  await page.goBack();
+  await expect(editor).toHaveValue('Private draft');
+  await expect(page.locator('#room-toggle')).toHaveText('Reconnect');
+});

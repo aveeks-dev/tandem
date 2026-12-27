@@ -1,4 +1,4 @@
-import { Doc, type Change, type Op, type VersionVector } from './doc.ts';
+import { Doc, idKey, type Change, type Op, type VersionVector } from './doc.ts';
 
 type Message =
   | { kind: 'hello' | 'pulse'; from: string; version: VersionVector }
@@ -13,7 +13,11 @@ type LossTrial =
   | { phase: 'confirmed'; first: number; last: number; seen: number; batch: number; peer: string };
 
 const tabId = /^tab-[a-f0-9]{12}$/;
-const starter = new Doc('starter').insert(0, 'Let’s meet at noon.');
+const invitation = 'Let’s meet at noon.';
+const starter = new Doc('starter').insert(0, invitation);
+// Keep the identity of each original o even after other text moves or replaces it.
+export const noonIds = starter.slice(invitation.indexOf('oo'), invitation.indexOf('oo') + 2)
+  .map(op => idKey(op.id));
 
 // One in-memory document per tab. The transport may stop at any point.
 // Periodic version exchanges repair missed edits in either direction.

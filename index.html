@@ -32,6 +32,15 @@
       <div id="room-editor"></div>
       <div id="room-status" role="status"></div>
       <div id="room-stats"></div>
+      <details id="room-letters">
+        <summary>Which “o” did you delete?</summary>
+        <p>Disconnect one tab. Select the first “o” of “noon” here and the second in the other tab. Delete each selection, then reconnect. Both tabs read “non” offline. How many letters survive the merge?</p>
+        <div class="letter-picks">
+          <button class="ghost">First “o”<span></span></button>
+          <button class="ghost">Second “o”<span></span></button>
+        </div>
+        <p id="letter-result" role="status"></p>
+      </details>
       <details id="room-loss">
         <summary>Test a lost edit</summary>
         <p>Skip the first broadcast of your next edit. Watch the other tab recover it by reporting its version counters.</p>

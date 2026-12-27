@@ -13,7 +13,25 @@ export function deletionSpan(text: string, at: number, length: number) {
   return { start, length: end - start + Number(splitsPair(text, end)) };
 }
 
-export function textEdit(previous: string, next: string) {
+// A longest-prefix diff cannot tell which "o" disappeared from "book".
+// Try the browser's post-input caret first, but only for a single pure
+// insertion/deletion that reproduces the entire value at safe boundaries.
+// Replacements, stale selections and scripted scenarios use the diff below.
+export function textEdit(previous: string, next: string, caret?: number) {
+  const delta = next.length - previous.length;
+  if (caret !== undefined && Number.isInteger(caret) && delta !== 0) {
+    const start = caret - Math.max(delta, 0);
+    const removed = Math.max(-delta, 0);
+    const end = start + removed;
+    if (start >= 0 && caret <= next.length &&
+        !splitsPair(previous, start) && !splitsPair(previous, end) &&
+        !splitsPair(next, start) && !splitsPair(next, caret) &&
+        previous.slice(0, start) === next.slice(0, start) &&
+        previous.slice(end) === next.slice(caret)) {
+      return { start, removed, added: next.slice(start, caret) };
+    }
+  }
+
   let start = 0;
   const max = Math.min(previous.length, next.length);
   while (start < max && previous[start] === next[start]) start++;

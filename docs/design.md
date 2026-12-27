@@ -25,6 +25,12 @@ Both links disable random drops and duplicates and select reproducible latency s
 
 Each step processes one packet in deadline order, using send order to break ties. It advances network time without running robots, scheduled gossip or scenario timers. Pausing still allows local edits, link changes and explicit counter exchanges. The simulator stops requesting frames behind dialogs and in hidden tabs. Live tab synchronization runs independently.
 
+## Delete different copies of the same letter
+
+Open [two tabs](https://tandem-seven-gilt.vercel.app/#tabs) and expand **Which “o” did you delete?** in both. Disconnect one tab. Use the buttons to select the first “o” of “noon” in one tab and the second in the other. Press Backspace on each selection. Both documents now say “non”. Reconnect and both say “nn”. Repeat in a fresh room with the same “o” twice and both keep “non”.
+
+The older textarea adapter matched the longest common prefix. Both deletions looked like removal of the second “o”, so the editor sent two operations targeting the same character. For a pure insertion or deletion, the adapter now tries the collapsed caret after input and checks that the entire prefix and suffix match around the candidate edit. A split surrogate pair or a failed match falls back to the text diff. This preserves the target of ordinary repeated-letter edits without claiming to recover every possible replacement from a textarea value.
+
 ## Follow a character
 
 Turn off **Robot typists** and reset the simulator. In **Inside the CRDT**, select the second dot. Take Alice offline and insert a character at the beginning of her copy. The same ID moves from position 2 to 3 on Alice alone. Delete the selected character and heal the links. After repair, all three copies retain its ID as a tombstone.

@@ -1,6 +1,6 @@
 import { review } from '../core/review.ts';
 import { newReplicaId, type Op } from '../core/doc.ts';
-import { Room } from '../core/room.ts';
+import { Room, noonIds } from '../core/room.ts';
 import { textEdit, transform } from './text-edit.ts';
 import './room.css';
 
@@ -169,7 +169,40 @@ export function setupRoom() {
   refresh.onclick = capture;
   step.oninput = showStep;
 
+  const letters = dialog.querySelector<HTMLDetailsElement>('#room-letters')!;
+  const picks = letters.querySelectorAll<HTMLButtonElement>('button');
+  const result = letters.querySelector('#letter-result')!;
+  function showLetters() {
+    if (!room || !letters.open) return;
+    let deleted = 0;
+    picks.forEach((button, i) => {
+      const id = noonIds[i];
+      const index = room.doc.inspect(id)?.index;
+      if (index == null) deleted++;
+      button.disabled = index == null;
+      const label = id + ' · ' + (index == null ? 'deleted' : 'position ' + (index + 1));
+      const detail = button.querySelector('span')!;
+      if (detail.textContent !== label) detail.textContent = label;
+    });
+    const message = [
+      'Each button selects one original letter. Its position can change, but its ID stays the same.',
+      'One original “o” is gone. Deleting that same ID twice only removes one letter.',
+      'Both original IDs were deleted. Typing another “o” creates a new ID.',
+    ][deleted];
+    if (result.textContent !== message) result.textContent = message;
+  }
+  letters.ontoggle = showLetters;
+  picks.forEach((button, i) => {
+    button.onclick = () => {
+      const index = room.doc.inspect(noonIds[i])?.index;
+      if (index == null || composing) return;
+      editor.focus();
+      editor.setSelectionRange(index, index + 1);
+    };
+  });
+
   function render() {
+    showLetters();
     updateNotice();
     const now = Date.now();
     const { peers, confirmed, unconfirmed } = room.status(now);
@@ -232,7 +265,8 @@ export function setupRoom() {
 
   function commit() {
     if (composing) return;
-    const { start, removed, added } = textEdit(room.doc.text(), editor.value);
+    const caret = editor.selectionStart === editor.selectionEnd ? editor.selectionEnd : undefined;
+    const { start, removed, added } = textEdit(room.doc.text(), editor.value, caret);
     const ops: Op[] = [];
     if (removed) ops.push(...room.doc.delete(start, removed));
     if (added) ops.push(...room.doc.insert(start, added));
@@ -279,7 +313,15 @@ export function setupRoom() {
     capture();
     connect();
   }
-  launch.onclick = () => open(roomId || crypto.randomUUID());
+  launch.onclick = () => {
+    const id = roomId || crypto.randomUUID();
+    // An unqualified #tabs entry would reopen the most recent invitation
+    // on Back, silently hiding the original disconnected draft.
+    if (!location.hash || location.hash === '#tabs') {
+      history.replaceState(history.state, '', '#tabs/' + id);
+    }
+    open(id);
+  };
   dialog.onclose = () => {
     if (dialog.open) return;
     finish();
