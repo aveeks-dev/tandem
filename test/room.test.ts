@@ -64,3 +64,35 @@ test('a disconnected tab ignores traffic and invalid presence is ignored', () =>
   a.receive({kind:'pulse',from:b.doc.replica,version:{starter:-1}}, 100);
   assert.equal(a.status(100).peers, 0);
 });
+
+test('receipts advance for partial acknowledgements without trusting stale or future counters', () => {
+  const { a,b } = pair();
+  const author = a.doc.replica;
+  a.publish(a.doc.insert(0, 'ABC'));
+  const report = (n: number) => a.receive({
+    kind: 'pulse', from: b.doc.replica, version: { ...b.doc.version(), [author]: n },
+  }, 101);
+  report(2);
+  assert.equal(a.status(101).unconfirmed, 1);
+  assert.equal(a.status(101).confirmed, false);
+  report(1);
+  report(99);
+  assert.equal(a.status(101).unconfirmed, 1);
+  report(3);
+  assert.equal(a.status(101).unconfirmed, 0);
+  assert.equal(a.status(101).confirmed, true);
+});
+
+test('counter snapshots are independent of the room and expire individual peers', () => {
+  const { a,b,flush } = pair();
+  a.publish(a.doc.insert(0, 'AB'));
+  flush();
+  a.receive({ kind: 'hello', from: 'tab-000000000003', version: a.doc.version() }, 5000);
+  const snapshot = a.copies(5000);
+  assert.deepEqual(snapshot.map(copy => copy.id), [a.doc.replica, b.doc.replica, 'tab-000000000003']);
+  for (const copy of snapshot) copy.version[a.doc.replica] = 0;
+  assert.equal(a.status(5000).confirmed, true);
+  assert.deepEqual(a.copies(11000).map(copy => copy.version[a.doc.replica]), [2,2]);
+  assert.equal(a.copies(16000).length, 1);
+  assert.equal(a.status(16000).confirmed, false);
+});

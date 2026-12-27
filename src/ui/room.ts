@@ -10,6 +10,8 @@ export function setupRoom() {
   const link = document.querySelector<HTMLAnchorElement>('#room-link')!;
   const status = document.querySelector('#room-status')!;
   const stats = document.querySelector('#room-stats')!;
+  const versions = document.querySelector<HTMLDetailsElement>('#room-versions')!;
+  const table = versions.querySelector('table')!;
   const editor = document.createElement('textarea');
   editor.id = 'room-text';
   editor.spellcheck = false;
@@ -23,15 +25,58 @@ export function setupRoom() {
   // Keep each draft separate when navigating between invitations in one tab.
   const rooms = new Map<string, Room>();
 
+  let lastSnapshot = '';
+  function renderVersions(now: number) {
+    if (!versions.open) return;
+    const copies = room.copies(now);
+    const snapshot = JSON.stringify(copies);
+    if (lastSnapshot === snapshot) return;
+    lastSnapshot = snapshot;
+    const authors = new Set(copies.map(copy => copy.id));
+    for (const copy of copies) {
+      for (const id of Object.keys(copy.version)) if (id !== 'starter') authors.add(id);
+    }
+    const label = (id: string) => id === room.doc.replica ? 'You' : id.slice(-6);
+    table.replaceChildren();
+    const head = table.createTHead().insertRow();
+    for (const title of ['Author', ...copies.map(copy => label(copy.id))]) {
+      const cell = document.createElement('th');
+      cell.scope = 'col';
+      cell.textContent = title;
+      head.append(cell);
+    }
+    const body = table.createTBody();
+    for (const author of authors) {
+      const row = body.insertRow();
+      const name = document.createElement('th');
+      name.scope = 'row';
+      name.textContent = label(author);
+      row.append(name);
+      const values = copies.map(copy => copy.version[author] ?? 0);
+      const highest = Math.max(...values);
+      for (const value of values) {
+        const cell = row.insertCell();
+        cell.textContent = String(value);
+        if (value < highest) {
+          cell.className = 'behind';
+          cell.setAttribute('aria-label', value + ', behind by ' + (highest - value));
+        }
+      }
+    }
+  }
+  versions.ontoggle = () => { if (room) renderVersions(Date.now()); };
+
   function render() {
-    const { peers, confirmed, unconfirmed } = room.status(Date.now());
+    const now = Date.now();
+    const { peers, confirmed, unconfirmed } = room.status(now);
     const message = !channel ? 'Disconnected · edits stay in this tab'
       : !peers ? 'Waiting for another tab'
       : confirmed ? 'Version counters match' : 'Exchanging edits…';
     if (status.textContent !== message) status.textContent = message;
     status.classList.toggle('confirmed', confirmed);
     toggle.textContent = channel ? 'Disconnect' : 'Reconnect';
-    stats.textContent = `${peers} other tab${peers === 1 ? '' : 's'} · ${unconfirmed} local edits unconfirmed · ${room.received} remote edits applied`;
+    stats.textContent = `${peers} other tab${peers === 1 ? '' : 's'} · ${unconfirmed} local operation${unconfirmed === 1 ? '' : 's'} unconfirmed · ${room.received} received`;
+    renderVersions(now);
   }
 
   function disconnect() {

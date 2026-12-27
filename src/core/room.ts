@@ -60,7 +60,10 @@ export class Room {
       this.peers.set(message.from, { at: now, version: v });
       const version = this.doc.version();
       const own = version[this.doc.replica] ?? 0;
-      if ((v[this.doc.replica] ?? 0) === own) this.lastShared = own;
+      // A peer can acknowledge a prefix while we are still typing. Delayed
+      // reports must never erase a receipt or acknowledge future operations.
+      const seen = v[this.doc.replica] ?? 0;
+      if (seen <= own) this.lastShared = Math.max(this.lastShared, seen);
       // Idle heartbeats scale with the number of authors, not the edit log.
       if (Object.keys(version).some(id => version[id] > (v[id] ?? 0))) {
         this.publish(this.doc.opsSince(v));
@@ -77,8 +80,21 @@ export class Room {
     return [];
   }
 
-  status(now: number) {
+  /** Snapshot only the counters, never the document or its operation log. */
+  copies(now: number) {
+    this.expire(now);
+    return [
+      { id: this.doc.replica, version: this.doc.version() },
+      ...Array.from(this.peers, ([id, peer]) => ({ id, version: { ...peer.version } })),
+    ];
+  }
+
+  private expire(now: number) {
     for (const [id, peer] of this.peers) if (now - peer.at > 10000) this.peers.delete(id);
+  }
+
+  status(now: number) {
+    this.expire(now);
     const version = this.doc.version();
     const confirmed = this.peers.size > 0 && !this.doc.pendingCount &&
       [...this.peers.values()].every(peer =>

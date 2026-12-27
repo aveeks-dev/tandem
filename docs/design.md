@@ -25,13 +25,15 @@ For a contiguous gap, Tandem copies just the missing slice. For a dense mix of a
 
 With A authors and K missing operations, a contiguous or dense repair costs O(A + K). The sparse case costs at most O(A + K log K). The [benchmark](../bench/bench.ts) includes 1,000 requests for the last eight operations of a single-author trace. [Tests](../test/doc.test.ts) compare indexed results to filtering the full log across 503 version vectors.
 
-## Two browser tabs
+## Editing across browser tabs
 
-The [tab experiment](../src/ui/room.ts) uses the same document engine as the simulation. Each new tab generates its own author ID. Both start from identical operations for a sample sentence. The second tab gets a room identifier in its URL fragment. Text stays in memory.
+The [tab experiment](../src/ui/room.ts) uses the same document engine as the simulation. Each new tab generates its own author ID. All tabs start from identical operations for a sample sentence. Invited tabs get a room identifier in the URL fragment. Text stays in memory.
 
 [Room](../src/core/room.ts) sends local edits through BroadcastChannel. Tabs exchange version vectors on join, after applying new operations and every two seconds. Each peer resends just the missing operations. Disconnect closes the channel while keeping the local document editable. During IME composition the editor ignores incoming messages, then catches up through the next version exchange.
 
-The peer count reflects recent messages. Background tabs may be throttled. A local edit is unconfirmed until at least one peer reports its counter. Matching versions assume unique, honest author IDs. This is a same-origin demo with no authentication or durable storage. Use sample text only. Keep at least one connected copy open when refreshing another tab.
+Open **Compare version counters** to see what each tab has applied. Each row identifies an author. Reading across the columns shows whether each tab has caught up with that author. The common starter text is omitted. When an author leaves, their column disappears but their edits still contribute a row. A late joiner can recover those edits from any remaining tab with a complete copy.
+
+The peer count reflects recent messages. Background tabs may be throttled. A local operation is unconfirmed until at least one peer reports its counter or a higher one. This receipt survives a peer leaving, even if that copy is lost. Matching versions assume unique, honest author IDs. This is a same-origin demo with no authentication or durable storage. Use sample text only. Keep at least one connected copy open when refreshing another tab.
 
 ## Rejecting conflicting deliveries
 

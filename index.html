@@ -23,16 +23,24 @@
 
     <dialog id="room" aria-labelledby="room-title">
       <div class="orders-head"><small>LOCAL TAB SYNC</small><form method="dialog"><button class="ghost">Close ×</button></form></div>
-      <h2 id="room-title">Two tabs, one document</h2>
+      <h2 id="room-title">One document across tabs</h2>
       <p>Open a second tab in this browser. Disconnect one, edit in both, then reconnect to merge the changes.</p>
       <div class="room-actions">
-        <a id="room-link" target="_blank" rel="noopener">Open second tab ↗</a>
+        <a id="room-link" target="_blank" rel="noopener">Open another tab ↗</a>
         <button class="ghost" id="room-toggle">Disconnect</button>
       </div>
       <label for="room-text" id="room-label">This tab</label>
       <div id="room-editor"></div>
       <div id="room-status" role="status"></div>
       <div id="room-stats"></div>
+      <details id="room-versions">
+        <summary>Compare version counters</summary>
+        <p>Read across a row to see how many of one author’s operations each tab has applied. Replacing text counts both deletions and insertions.</p>
+        <div class="version-scroll" tabindex="0" role="region" aria-label="Reported counters">
+          <table aria-label="Operations applied by each tab"></table>
+        </div>
+        <p>Underlined counts trail the highest report. A local operation is confirmed when one other tab reports it. The starting sentence is excluded.</p>
+      </details>
       <p class="room-fine">Same browser and site only. Each tab keeps its own copy in memory. Closing this panel disconnects it. Refreshing loses unshared edits. Use sample text only.</p>
     </dialog>
 

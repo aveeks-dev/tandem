@@ -97,3 +97,31 @@ test('switching invitations isolates drafts and back navigation restores them', 
   await page.goForward();
   await expect(editor).toHaveValue('Second room');
 });
+
+test('three tabs retain an offline author’s edits after the author leaves', async ({ page }) => {
+  await page.goto('/#tabs');
+  const second = await openPeer(page);
+  const author = await openPeer(second);
+  const versions = page.locator('#room-versions');
+  await versions.locator('summary').click();
+  await expect(versions.locator('tbody tr')).toHaveCount(3);
+  await author.locator('#room-toggle').click();
+  await expect(versions.locator('tbody tr')).toHaveCount(2);
+  await author.locator('#room-text').fill('ALet’s meet at noon.');
+  await second.locator('#room-text').fill('Let’s meet at noon.B');
+  await expect(page.locator('#room-text')).toHaveValue('Let’s meet at noon.B');
+  await author.locator('#room-toggle').click();
+  for (const tab of [page, second, author]) {
+    await expect(tab.locator('#room-text')).toHaveValue('ALet’s meet at noon.B');
+    await expect(tab.locator('#room-status')).toHaveText('Version counters match');
+  }
+  await expect(versions.locator('tbody td')).toHaveText(['0','0','0','1','1','1','1','1','1']);
+  await author.locator('#room-toggle').click();
+  await expect(versions.locator('thead th')).toHaveCount(3);
+  await author.close();
+  await expect(versions.locator('tbody td')).toHaveText(['0','0','1','1','1','1']);
+  await page.setViewportSize({ width: 320, height: 700 });
+  expect(await page.locator('#room').evaluate(d => d.scrollWidth - d.clientWidth)).toBe(0);
+  await second.reload();
+  await expect(second.locator('#room-text')).toHaveValue('ALet’s meet at noon.B');
+});
