@@ -1,7 +1,7 @@
 import { review } from '../core/review.ts';
 import { newReplicaId, type Op } from '../core/doc.ts';
 import { Room, noonIds } from '../core/room.ts';
-import { textEdit, transform } from './text-edit.ts';
+import { textEdit, trackReplacement, transform } from './text-edit.ts';
 import './room.css';
 
 export function setupRoom() {
@@ -323,10 +323,11 @@ export function setupRoom() {
     }
   }
 
+  const takeReplacement = trackReplacement(editor);
   function commit() {
     if (composing) return;
     const caret = editor.selectionStart === editor.selectionEnd ? editor.selectionEnd : undefined;
-    const { start, removed, added } = textEdit(room.doc.text(), editor.value, caret);
+    const { start, removed, added } = textEdit(room.doc.text(), editor.value, caret, takeReplacement());
     const ops: Op[] = [];
     if (removed) ops.push(...room.doc.delete(start, removed));
     if (added) ops.push(...room.doc.insert(start, added));

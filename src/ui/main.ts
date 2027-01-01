@@ -2,7 +2,7 @@
 import { setupRoom } from './room.ts';
 import { setupOrders } from "./orders.ts";
 import './style.css';
-import { deletionSpan, splitsPair, textEdit, transform } from './text-edit.ts';
+import { deletionSpan, splitsPair, textEdit, trackReplacement, type Replacement, transform } from './text-edit.ts';
 import { Doc, type Change, type TreeSnapshot } from '../core/doc.ts';
 import { agreement } from '../core/agreement.ts';
 import { NaiveDoc } from '../core/naive.ts';
@@ -287,9 +287,10 @@ function buildEditors() {
       iso: root.querySelector('.iso')!,
       pulseUntil: 0,
     };
+    const takeReplacement = trackReplacement(view.ta);
     const commitInput = () => {
       const { value, selectionStart, selectionEnd } = view.ta;
-      localEdit(p.id, value, selectionStart === selectionEnd ? selectionEnd : undefined);
+      localEdit(p.id, value, selectionStart === selectionEnd ? selectionEnd : undefined, takeReplacement());
     };
     view.ta.addEventListener('compositionstart', () => {
       composing = p.id;
@@ -316,12 +317,12 @@ function buildEditors() {
 }
 
 /** Turn whatever the textarea now holds into CRDT ops by diffing. */
-function localEdit(id: string, next: string, caret?: number) {
+function localEdit(id: string, next: string, caret?: number, selection?: Replacement) {
   const doc = state.net.doc(id);
   const prev = doc.text();
   if (prev === next) return;
   if (state.paused) packetNote.textContent = 'Local edit queued. Choose Next packet to follow it.';
-  const { start: p, removed, added } = textEdit(prev, next, caret);
+  const { start: p, removed, added } = textEdit(prev, next, caret, selection);
   const bot = bots[id];
   if (bot) {
     if (removed) bot.cursor = transform(bot.cursor, { kind: 'delete', index: p, length: removed, by: id });

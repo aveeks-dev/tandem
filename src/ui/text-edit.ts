@@ -13,11 +13,44 @@ export function deletionSpan(text: string, at: number, length: number) {
   return { start, length: end - start + Number(splitsPair(text, end)) };
 }
 
-// A longest-prefix diff cannot tell which "o" disappeared from "book".
-// Try the browser's post-input caret first, but only for a single pure
-// insertion/deletion that reproduces the entire value at safe boundaries.
-// Replacements, stale selections and scripted scenarios use the diff below.
-export function textEdit(previous: string, next: string, caret?: number) {
+export type Replacement = { value: string; start: number; end: number };
+
+// Capture the selection before the browser collapses it. A new beforeinput
+// supersedes a canceled event. Composition still commits as a single diff.
+export function trackReplacement(editor: HTMLTextAreaElement) {
+  let pending: Replacement | undefined;
+  editor.addEventListener('beforeinput', event => {
+    pending = undefined;
+    const { selectionStart: start, selectionEnd: end } = editor;
+    if (start < end && !event.isComposing &&
+        (event.inputType === 'insertText' || event.inputType === 'insertFromPaste')) {
+      pending = { value: editor.value, start, end };
+    }
+  });
+  editor.addEventListener('blur', () => { pending = undefined; });
+  editor.addEventListener('compositionstart', () => { pending = undefined; });
+  return () => {
+    const selection = pending;
+    pending = undefined;
+    return selection;
+  };
+}
+
+// Selecting both o's in "book" and typing "o" must create a new ID.
+// The resulting "bok" and caret alone look like a one-character deletion.
+export function textEdit(previous: string, next: string, caret?: number, selection?: Replacement) {
+  if (selection?.value === previous && previous !== next && caret !== undefined) {
+    const { start, end } = selection;
+    if (Number.isInteger(start) && Number.isInteger(end) && Number.isInteger(caret) &&
+        start >= 0 && start < end && end <= previous.length && start < caret && caret <= next.length &&
+        !splitsPair(previous, start) && !splitsPair(previous, end) &&
+        !splitsPair(next, start) && !splitsPair(next, caret) &&
+        previous.slice(0, start) === next.slice(0, start) &&
+        previous.slice(end) === next.slice(caret)) {
+      return { start, removed: end - start, added: next.slice(start, caret) };
+    }
+  }
+  // Without a verified replacement, try a pure edit at the caret first.
   const delta = next.length - previous.length;
   if (caret !== undefined && Number.isInteger(caret) && delta !== 0) {
     const start = caret - Math.max(delta, 0);

@@ -1,8 +1,17 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Locator } from '@playwright/test';
 
 test.beforeEach(async ({ context }) => {
   await context.route('https://fonts.**/*', route => route.abort());
 });
+
+// fill() replaces every ID. Use a real selection when the test intends
+// to keep existing characters, e.g. when two tabs append to the same word.
+async function editRange(editor: Locator, start: number, end: number, text: string) {
+  await editor.focus();
+  await editor.evaluate((el: HTMLTextAreaElement, [a, b]) => el.setSelectionRange(a, b), [start, end]);
+  if (text) await editor.page().keyboard.insertText(text);
+  else await editor.press('Backspace');
+}
 
 async function openPeer(page: Page) {
   const next = page.context().waitForEvent('page');
@@ -21,8 +30,8 @@ test('two tabs merge offline edits and restore a fresh peer after reload', async
   const remote = peer.locator('#room-text');
   await expect(remote).toHaveValue('Draft');
   await peer.locator('#room-toggle').click();
-  await remote.fill('Draft 🍕');
-  await local.fill('Draft 🍎');
+  await editRange(remote, 5, 5, ' 🍕');
+  await editRange(local, 5, 5, ' 🍎');
   await expect(remote).toHaveValue('Draft 🍕');
   await peer.locator('#room-toggle').click();
   await expect(local).toHaveValue(/^Draft (🍎 🍕|🍕 🍎)$/u);
@@ -45,7 +54,7 @@ test('incoming changes wait for a Japanese input method to commit', async ({ pag
   await editor.press('End');
   const client = await context.newCDPSession(page);
   await client.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 });
-  await peer.locator('#room-text').fill('One Draft');
+  await editRange(peer.locator('#room-text'), 0, 0, 'One ');
   await expect(editor).toHaveValue('Draftに');
   await client.send('Input.insertText', { text: '日本' });
   for (const tab of [page, peer]) await expect(tab.locator('#room-text')).toHaveValue('One Draft日本');
@@ -107,8 +116,8 @@ test('three tabs retain an offline author’s edits after the author leaves', as
   await expect(versions.locator('tbody tr')).toHaveCount(3);
   await author.locator('#room-toggle').click();
   await expect(versions.locator('tbody tr')).toHaveCount(2);
-  await author.locator('#room-text').fill('ALet’s meet at noon.');
-  await second.locator('#room-text').fill('Let’s meet at noon.B');
+  await editRange(author.locator('#room-text'), 0, 0, 'A');
+  await editRange(second.locator('#room-text'), 19, 19, 'B');
   await expect(page.locator('#room-text')).toHaveValue('Let’s meet at noon.B');
   await author.locator('#room-toggle').click();
   for (const tab of [page, second, author]) {
@@ -139,9 +148,9 @@ test('track one character as its position shifts and a deletion reaches other re
   await expect(positions).toHaveText(['Pos 2','Pos 2','Pos 2']);
   await page.getByRole('button', { name: 'Go offline · Alice' }).click();
   const a = page.locator('#replicas textarea').first();
-  await a.fill('!Three replicas, one document. ');
+  await editRange(a, 0, 0, '!');
   await expect(positions).toHaveText(['Pos 3','Pos 2','Pos 2']);
-  await a.fill('!Tree replicas, one document. ');
+  await editRange(a, 2, 3, '');
   await expect(positions).toHaveText(['Deleted','Pos 2','Pos 2']);
   await page.locator('[data-who="bob"]').click();
   await expect(page.locator('#track-id')).toContainText('2@alice');
@@ -164,8 +173,8 @@ test('manual disconnect survives closing, switching rooms and restoring the page
   await editor.fill('Shared');
   await expect(remote).toHaveValue('Shared');
   await toggle.click();
-  await editor.fill('Local Shared');
-  await remote.fill('Shared remote');
+  await editRange(editor, 0, 0, 'Local ');
+  await editRange(remote, 6, 6, ' remote');
   await page.keyboard.press('Escape');
   await expect(page.locator('#room')).not.toBeVisible();
   await page.locator('#open-room').click();
@@ -409,7 +418,7 @@ test('letter picks follow the original IDs through a moved prefix and offline de
   await page.goto('/#tabs');
   const peer = await openPeer(page);
   for (const tab of [page, peer]) await tab.locator('#room-letters summary').click();
-  await page.locator('#room-text').fill('🍊 Let’s meet at noon.');
+  await editRange(page.locator('#room-text'), 0, 0, '🍊 ');
   await expect(peer.locator('.letter-picks button').first()).toContainText('position 19');
   await peer.locator('#room-toggle').click();
   for (const [i, tab] of [page, peer].entries()) {
@@ -452,7 +461,7 @@ test('two offline deletions of the same letters have different local histories b
   await peer.locator('#room-toggle').click();
   for (const tab of [page, peer]) {
     await tab.bringToFront();
-    await tab.locator('#room-text').fill('Let’s meet at nn.');
+    await editRange(tab.locator('#room-text'), 15, 17, '');
   }
   await peer.locator('#room-toggle').click();
   for (const tab of [page, peer]) {
@@ -483,3 +492,27 @@ test('two offline deletions of the same letters have different local histories b
   }
   await peer.close();
 });
+
+for (const width of [390, 1440]) {
+  test(`replacing both o's with one new o survives deletion of the first original at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/#tabs');
+    const local = page.locator('#room-text');
+    await local.fill('book');
+    const peer = await openPeer(page);
+    const other = peer.locator('#room-text');
+    await expect(other).toHaveValue('book');
+    await peer.locator('#room-toggle').click();
+    await other.focus();
+    await other.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(1, 1));
+    await other.press('Delete');
+    await page.bringToFront();
+    await local.focus();
+    await local.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(1, 3));
+    await local.press('o');
+    for (const copy of [local, other]) await expect(copy).toHaveValue('bok');
+    await peer.locator('#room-toggle').click();
+    await expect(page.locator('#room-status')).toHaveText('Version counters match');
+    for (const copy of [local, other]) expect(await copy.inputValue()).toBe('bok');
+  });
+}
