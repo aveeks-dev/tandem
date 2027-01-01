@@ -25,6 +25,12 @@ Both links disable random drops and duplicates and select reproducible latency s
 
 Each step processes one packet in deadline order, using send order to break ties. It advances network time without running robots, scheduled gossip or scenario timers. Pausing still allows local edits, link changes and explicit counter exchanges. The simulator stops requesting frames behind dialogs and in hidden tabs. Live tab synchronization runs independently.
 
+## Replace a selection offline
+
+Start with `book` in two tabs. Disconnect one. In one tab select both o’s and type a single o. In the other delete the first o. Both show `bok`. After reconnecting the replacement must survive because neither original letter owns its ID.
+
+The post-edit caret alone suggests deletion of the second o. That used to merge to `bk`. Both editors now capture the selected range on `beforeinput` for typing and paste. They use it only when the old text, unchanged prefix and suffix, collapsed caret and UTF-16 boundaries agree. Unchanged values remain no-ops. Composition and browsers without a usable selection still use the caret and diff below.
+
 ## Delete different copies of the same letter
 
 Open [two tabs](https://tandem-seven-gilt.vercel.app/#tabs) and expand **Which “o” did you delete?** in both. Disconnect one tab. Use the buttons to select the first “o” of “noon” in one tab and the second in the other. Press Backspace on each selection. Both documents now say “non”. Reconnect and both say “nn”. Repeat in a fresh room with the same “o” twice and both keep “non”.

@@ -67,3 +67,27 @@ test('a stale or invalid caret cannot split a surrogate pair or change the resul
     assert.deepEqual(textEdit('book', 'brick', caret), { start: 1, removed: 2, added: 'ric' });
   }
 });
+
+test('typing over a selection replaces the original IDs even when part of the text matches', () => {
+  for (const unit of ['o', '🍎', 'に', 'ab']) {
+    const value = 'b' + unit.repeat(2) + 'k';
+    const selection = { value, start: 1, end: value.length - 1 };
+    for (const added of [unit, unit + '!', unit.repeat(3)]) {
+      assert.deepEqual(textEdit(value, 'b' + added + 'k', 1 + added.length, selection),
+        { start: 1, removed: 2 * unit.length, added });
+    }
+  }
+});
+
+test('unverified selections fall back to a safe diff', () => {
+  for (const selection of [
+    { value: 'boon', start: 1, end: 3 },
+    { value: 'book', start: 0, end: 2 },
+    { value: 'book', start: 1, end: 4 },
+    { value: 'book', start: 1.5, end: 3 },
+  ]) {
+    assert.deepEqual(textEdit('book', 'bok', 2, selection), textEdit('book', 'bok', 2));
+  }
+  assert.deepEqual(textEdit('😃', '😄', 2, {value: '😃', start: 1, end: 2}),
+    { start: 0, removed: 2, added: '😄' });
+});
